@@ -277,6 +277,67 @@ class ItemMediaSourceFactoryTest {
         }
     }
 
+    @Test fun `vod range request re-resolves original source redirect when cdn token expires after 60s`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val client = OkHttpClient()
+        try {
+            MockWebServer().use { origin -> MockWebServer().use { cdn ->
+                origin.start(); cdn.start()
+                origin.enqueue(MockResponse().setResponseCode(307).setHeader("Location", cdn.url("/vod/movie.mp4?token=fresh2")))
+                cdn.enqueue(MockResponse().setResponseCode(403).setBody("expired"))
+                cdn.enqueue(
+                    MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Content-Range", "bytes 1048576-1048580/2097152")
+                        .setBody("hello"),
+                )
+
+                val factory = ItemMediaSourceFactory(context, client, RemoteTransportPolicy.HTTP_COMPATIBLE)
+                val item = PlaybackItems.build(
+                    id = "vod-101",
+                    title = "Movie",
+                    url = origin.url("/movie/user/pass/101.mp4").toString(),
+                    headers = mapOf("Authorization" to "Bearer origin-secret"),
+                    isLive = false,
+                )
+                val ds = factory.httpFactoryFor(item).createDataSource()
+                val body = try {
+                    val spec = DataSpec.Builder()
+                        .setUri(Uri.parse(cdn.url("/vod/movie.mp4?token=expired1").toString()))
+                        .setPosition(1048576L)
+                        .setLength(5L)
+                        .build()
+                    ds.open(spec)
+                    val buf = ByteArray(5)
+                    val n = ds.read(buf, 0, 5)
+                    String(buf, 0, n, Charsets.UTF_8)
+                } finally {
+                    ds.close()
+                }
+                assertEquals("hello", body)
+
+                val expiredCdnReq = requireNotNull(cdn.takeRequest(5, TimeUnit.SECONDS))
+                assertEquals("/vod/movie.mp4?token=expired1", expiredCdnReq.path)
+                assertEquals("bytes=1048576-1048580", expiredCdnReq.getHeader("Range"))
+                assertNull(expiredCdnReq.getHeader("Authorization"))
+
+                val originRenewReq = requireNotNull(origin.takeRequest(5, TimeUnit.SECONDS))
+                assertEquals("/movie/user/pass/101.mp4", originRenewReq.path)
+                assertEquals("bytes=1048576-1048580", originRenewReq.getHeader("Range"))
+                assertEquals("Bearer origin-secret", originRenewReq.getHeader("Authorization"))
+
+                val freshCdnReq = requireNotNull(cdn.takeRequest(5, TimeUnit.SECONDS))
+                assertEquals("/vod/movie.mp4?token=fresh2", freshCdnReq.path)
+                assertEquals("bytes=1048576-1048580", freshCdnReq.getHeader("Range"))
+                assertNull(freshCdnReq.getHeader("Authorization"))
+            } }
+        } finally {
+            client.dispatcher.cancelAll()
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
+    }
+
     private fun readText(factory: DataSource.Factory, url: String): String {
         val source = factory.createDataSource()
         return try {

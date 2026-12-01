@@ -428,4 +428,90 @@ class LanStreamProxyEdgeCasesTest {
             pool.shutdownNow()
         }
     }
+
+    @Test fun masterPlaylistWithEphemeralAuthTokenVariantReResolvesFromOriginEveryPoll() {
+        val running = AtomicBoolean(true)
+        val upstream = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        val pool = Executors.newCachedThreadPool()
+        val upstreamPort = upstream.localPort
+        val masterCalls = AtomicInteger(0)
+
+        fun tsPacket(payloadByte: Byte): ByteArray = ByteArray(188).also { pkt ->
+            pkt[0] = 0x47
+            pkt[1] = 0x01
+            pkt[2] = 0x00
+            pkt[3] = 0x10
+            for (i in 4 until 188) pkt[i] = payloadByte
+        }
+        val seg1 = tsPacket(0x11)
+        val seg2 = tsPacket(0x22)
+
+        pool.execute {
+            while (running.get() && !upstream.isClosed) {
+                val sock = runCatching { upstream.accept() }.getOrNull() ?: break
+                pool.execute {
+                    sock.use { s ->
+                        val reqLine = s.getInputStream().bufferedReader().readLine().orEmpty()
+                        val fullPath = reqLine.split(' ').getOrNull(1).orEmpty()
+                        val out = s.getOutputStream()
+                        when {
+                            fullPath.startsWith("/live/master.m3u8") -> {
+                                val n = masterCalls.incrementAndGet()
+                                val token = if (n == 1) "tok1" else "tok2"
+                                val body = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1500000\n/auth/var.m3u8?token=$token\n".toByteArray()
+                                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                                out.write(body)
+                            }
+                            fullPath == "/auth/var.m3u8?token=tok1" -> {
+                                // One-shot token: valid only during prefetch (call 1), expired afterwards!
+                                if (masterCalls.get() > 1) {
+                                    out.write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                                } else {
+                                    val body = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:1,\n/seg1.ts\n".toByteArray()
+                                    out.write("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                                    out.write(body)
+                                }
+                            }
+                            fullPath == "/auth/var.m3u8?token=tok2" -> {
+                                val body = "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:2\n#EXTINF:1,\n/seg2.ts\n#EXT-X-ENDLIST\n".toByteArray()
+                                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                                out.write(body)
+                            }
+                            fullPath == "/seg1.ts" -> {
+                                out.write("HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: ${seg1.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                                out.write(seg1)
+                            }
+                            fullPath == "/seg2.ts" -> {
+                                out.write("HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: ${seg2.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                                out.write(seg2)
+                            }
+                            else -> out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                        }
+                        out.flush()
+                    }
+                }
+            }
+        }
+
+        val proxy = LanStreamProxyServer(allowLoopbackForTest = true)
+        try {
+            val target = proxy.prepareStream(
+                upstreamUrl = "http://127.0.0.1:$upstreamPort/live/master.m3u8",
+                isLive = true,
+                localLanIp = "127.0.0.1",
+            )
+            val bytes = OkHttpClient().newCall(Request.Builder().url(target.localUrl).get().build()).execute().use { resp ->
+                assertEquals(200, resp.code)
+                resp.body.bytes()
+            }
+            assertEquals(376, bytes.size)
+            assertArrayEquals(seg1 + seg2, bytes)
+            assertTrue("Should re-query master playlist instead of pinning /auth/?token=tok1", masterCalls.get() >= 2)
+        } finally {
+            running.set(false)
+            proxy.shutdown()
+            runCatching { upstream.close() }
+            pool.shutdownNow()
+        }
+    }
 }

@@ -417,7 +417,7 @@ internal class LanStreamProxyServer(
         .addNetworkInterceptor(upstreamSafetyInterceptor)
         .build()
 
-    /** Infinite read timeout for continuous raw streams. */
+    /** Infinite read timeout for VOD Range slice calls (bounded by VOD_SLICE_BYTES). */
     private val streamingClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -428,6 +428,17 @@ internal class LanStreamProxyServer(
         .socketFactory(safeUpstreamSocketFactory)
         .addInterceptor(upstreamSafetyInterceptor)
         .addNetworkInterceptor(upstreamSafetyInterceptor)
+        .build()
+
+    /**
+     * Bounded 8s read timeout for raw `.ts` live streams so silent ~60s upstream TCP freezes
+     * break out of `input.read()` immediately and reconnect via `originalUpstreamUrl` before
+     * the Smart TV / Chromecast hardware buffer runs dry!
+     */
+    private val liveRawClient: OkHttpClient = streamingClient.newBuilder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     fun currentStats(): ProxyRuntimeStats = ProxyRuntimeStats(
@@ -623,6 +634,7 @@ internal class LanStreamProxyServer(
         serverSocket = null
         runCatching { controlClient.connectionPool.evictAll() }
         runCatching { streamingClient.connectionPool.evictAll() }
+        runCatching { liveRawClient.connectionPool.evictAll() }
     }
 
     private fun clearPrefetchCache() {
@@ -1032,47 +1044,102 @@ internal class LanStreamProxyServer(
         }
     }
 
+    /**
+     * Async double-buffered raw `.ts` live streamer with 8s upstream stall detection:
+     * - Re-resolves `originalUpstreamUrl` on reconnect so ~60s one-shot load-balancer redirects
+     *   (`http://<balancer>/auth/...` or `http://<edge>:80/...`) renew automatically!
+     * - Emits 4-packet Null-TS keep-alives if upstream stalls > 2.5s so Samsung/LG AVPlay keeps
+     *   its demuxer clock alive without dropping the HTTP connection while upstream reconnects.
+     */
     private fun streamRawLive(stream: ActiveStream, out: OutputStream) {
-        var attempts = 0
-        while (running.get() && activeStream.get()?.token == stream.token && attempts < 10) {
-            attempts++
+        val rawQueue = LinkedBlockingQueue<ByteArray>(48) // ~1.5 MB async cushion (48 * 32 KB)
+        val producerAlive = AtomicBoolean(true)
+        val tvAlive = AtomicBoolean(true)
+        val activeCall = AtomicReference<okhttp3.Call?>(null)
+
+        val producer = executor.submit {
+            var attempts = 0
             try {
-                val req = Request.Builder()
-                    .url(stream.resolvedUpstreamUrl)
-                    .header("User-Agent", "OTT-play-Android/1.0")
-                    .get()
-                    .build()
-                streamingClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        Thread.sleep(700L)
-                        return@use
-                    }
-                    attempts = 0
-                    val input = BufferedInputStream(resp.body.byteStream(), 32 * 1024)
-                    val buffer = ByteArray(32 * 1024)
-                    while (running.get() && activeStream.get()?.token == stream.token) {
-                        val n = input.read(buffer)
-                        if (n <= 0) break
-                        out.write(buffer, 0, n)
-                        out.flush()
-                        bytesSentCounter.addAndGet(n.toLong())
-                        chunksSentCounter.incrementAndGet()
-                        lastActivityMsCounter.set(System.currentTimeMillis())
+                while (running.get() && tvAlive.get() && activeStream.get()?.token == stream.token && attempts < 20) {
+                    val targetUrl = if (attempts == 0) stream.resolvedUpstreamUrl else stream.originalUpstreamUrl
+                    attempts++
+                    try {
+                        val req = Request.Builder()
+                            .url(targetUrl)
+                            .header("User-Agent", "OTT-play-Android/1.0")
+                            .get()
+                            .build()
+                        val call = liveRawClient.newCall(req)
+                        activeCall.set(call)
+                        call.execute().use { resp ->
+                            if (!resp.isSuccessful) {
+                                Thread.sleep(500L)
+                                return@use
+                            }
+                            stream.resolvedUpstreamUrl = resp.request.url.toString()
+                            attempts = 0
+                            val input = BufferedInputStream(resp.body.byteStream(), 32 * 1024)
+                            val buffer = ByteArray(32 * 1024)
+                            while (running.get() && tvAlive.get() && activeStream.get()?.token == stream.token) {
+                                val n = input.read(buffer)
+                                if (n <= 0) break
+                                val copy = buffer.copyOf(n)
+                                while (running.get() && tvAlive.get() && activeStream.get()?.token == stream.token) {
+                                    if (rawQueue.offer(copy, 250L, TimeUnit.MILLISECONDS)) break
+                                }
+                            }
+                        }
+                        reconnectCounter.incrementAndGet()
+                    } catch (_: InterruptedException) {
+                        return@submit
+                    } catch (_: Exception) {
+                        reconnectCounter.incrementAndGet()
+                        runCatching { Thread.sleep(350L) }
+                    } finally {
+                        activeCall.set(null)
                     }
                 }
-                reconnectCounter.incrementAndGet()
-            } catch (io: IOException) {
-                // Distinguish TV socket drop from upstream error by probing a null packet
-                runCatching { out.write(nullTsBurst); out.flush() }.onFailure {
-                    lastWriteError = "Conexão encerrada pela TV (${io.message ?: "IO"})"
-                    return
-                }
-                reconnectCounter.incrementAndGet()
-                runCatching { Thread.sleep(600L) }
-            } catch (_: InterruptedException) {
-                return
+            } finally {
+                producerAlive.set(false)
+                rawQueue.offer(ByteArray(0))
             }
         }
+
+        try {
+            var lastWriteMs = System.currentTimeMillis()
+            while (running.get() && activeStream.get()?.token == stream.token) {
+                if (!producerAlive.get() && rawQueue.isEmpty()) break
+                val chunk = rawQueue.poll(1_200L, TimeUnit.MILLISECONDS)
+                if (chunk != null) {
+                    if (chunk.isEmpty()) break
+                    out.write(chunk)
+                    if (rawQueue.isEmpty()) out.flush()
+                    lastWriteMs = System.currentTimeMillis()
+                    lastActivityMsCounter.set(lastWriteMs)
+                    bytesSentCounter.addAndGet(chunk.size.toLong())
+                    chunksSentCounter.incrementAndGet()
+                } else if (!producerAlive.get() && rawQueue.isEmpty()) {
+                    break
+                } else if (System.currentTimeMillis() - lastWriteMs >= 2_500L) {
+                    out.write(nullTsBurst)
+                    out.flush()
+                    lastWriteMs = System.currentTimeMillis()
+                }
+            }
+            runCatching { out.flush() }
+        } catch (io: IOException) {
+            lastWriteError = "Conexão encerrada pela TV (${io.message ?: "IO"})"
+        } finally {
+            tvAlive.set(false)
+            activeCall.getAndSet(null)?.cancel()
+            producer.cancel(true)
+            rawQueue.clear()
+        }
+    }
+
+    private fun isEphemeralTokenManifestUrl(url: String): Boolean {
+        val lower = url.lowercase(Locale.ROOT)
+        return lower.contains("/auth/") || lower.contains("token=")
     }
 
     /**
@@ -1086,7 +1153,9 @@ internal class LanStreamProxyServer(
             val (effectiveUrl, playlistText) = playlistResp
             val resolvedMedia = if (HlsRemuxCodec.isMasterPlaylist(playlistText)) {
                 val picked = HlsRemuxCodec.pickBestVariantUrl(playlistText, effectiveUrl) ?: return
-                stream.initialMediaPlaylistUrl = picked
+                if (!isEphemeralTokenManifestUrl(picked)) {
+                    stream.initialMediaPlaylistUrl = picked
+                }
                 fetchText(picked) ?: return
             } else {
                 effectiveUrl to playlistText
@@ -1181,7 +1250,9 @@ internal class LanStreamProxyServer(
                             Thread.sleep(750L)
                             continue
                         }
-                        mediaPlaylistUrl = picked
+                        // Never pin short-lived `/auth/*.m3u8?token=...` variant URLs across polls (~60s TTL);
+                        // re-resolving from `originalUpstreamUrl` keeps tokens perpetually fresh!
+                        mediaPlaylistUrl = picked.takeUnless(::isEphemeralTokenManifestUrl)
                         fetchText(picked) ?: run {
                             consecutiveErrors++
                             mediaPlaylistUrl = null
@@ -1190,6 +1261,9 @@ internal class LanStreamProxyServer(
                             continue
                         }
                     } else {
+                        if (isEphemeralTokenManifestUrl(effectiveUrl)) {
+                            mediaPlaylistUrl = null
+                        }
                         effectiveUrl to playlistText
                     }
 
