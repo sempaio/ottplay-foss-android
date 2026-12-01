@@ -55,7 +55,7 @@ internal class ItemMediaSourceFactory(
             DefaultMediaSourceFactory(dataSourceFactory)
         }
         val config = PlaybackItems.drm(resolved)
-        val effectiveErrorPolicy = errorPolicy ?: DefaultLoadErrorHandlingPolicy(if (isLive) 6 else 8)
+        val effectiveErrorPolicy = errorPolicy ?: if (isLive && isHls) DefaultLoadErrorHandlingPolicy(4) else null
         if (drmProvider != null) {
             factory.setDrmSessionManagerProvider(requireNotNull(drmProvider))
         } else if (config != null) {
@@ -63,11 +63,11 @@ internal class ItemMediaSourceFactory(
                 .setUuidAndExoMediaDrmProvider(PlaybackItems.uuid(config.scheme), FrameworkMediaDrm.DEFAULT_PROVIDER)
                 .setMultiSession(config.multiSession)
                 .setPlayClearSamplesWithoutKeys(false)
-                .setLoadErrorHandlingPolicy(effectiveErrorPolicy)
+            effectiveErrorPolicy?.let(builder::setLoadErrorHandlingPolicy)
             val manager = builder.build(ScopedDrmCallback(config, client, transportPolicy))
             factory.setDrmSessionManagerProvider { manager }
         }
-        factory.setLoadErrorHandlingPolicy(effectiveErrorPolicy)
+        effectiveErrorPolicy?.let(factory::setLoadErrorHandlingPolicy)
         return factory.createMediaSource(resolved)
     }
 
@@ -81,24 +81,6 @@ internal class ItemMediaSourceFactory(
         val baseClient = if (isLive) liveHttpClient else client
         val renewableManifestRef = AtomicReference<HttpUrl?>(null)
         val builder = baseClient.newBuilder()
-        if (!isLive && !isHls && source != null) {
-            // VOD MP4/MKV: when ExoPlayer pauses TCP reading at maxBuffer (~60-90s) and later issues
-            // a follow-up Range GET, expired one-shot CDN tokens return 401/403/404/410. Re-resolving
-            // the original item URL preserves the exact Range header while getting a fresh CDN redirect!
-            builder.addInterceptor { chain ->
-                val request = chain.request()
-                val reqUrl = request.url
-                if (sameOrigin(source, reqUrl)) {
-                    return@addInterceptor chain.proceed(request)
-                }
-                val response = chain.proceed(request)
-                if (response.code in RENEWABLE_FAILURE_CODES && request.header("Range") != null) {
-                    response.close()
-                    return@addInterceptor chain.proceed(request.newBuilder().url(source).build())
-                }
-                response
-            }
-        }
         if (isLive && isHls && source != null) {
             // Some upstream Xtream HLS origins redirect /u/p/id.m3u8 to a short-lived
             // /auth/id.m3u8?token=... URL that returns 404 on the next playlist refresh.

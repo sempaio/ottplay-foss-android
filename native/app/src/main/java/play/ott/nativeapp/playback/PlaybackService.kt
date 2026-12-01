@@ -75,21 +75,18 @@ class PlaybackService : MediaSessionService() {
                 }
             })
             .build())
-        // Force HTTP/1.1 to avoid OkHttp 5.4 HTTP/2 stalls over Tailscale Funnel, and keep
-        // snappy connect/read timeouts so CDNs that drop paused TCP ZeroWindow sockets around ~60s
-        // recover immediately via HTTP Range before ExoPlayer's 45s-90s cushion drains!
+        // Force HTTP/1.1 to avoid OkHttp 5.4 HTTP/2 stalls over Tailscale Funnel, and separate
+        // snappy live timeouts from longer VOD timeouts so frozen live sockets recover quickly.
         val vodClient = OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(40, TimeUnit.SECONDS)
             .protocols(listOf(Protocol.HTTP_1_1))
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
         val liveClient = vodClient.newBuilder()
             .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
+            .readTimeout(15, TimeUnit.SECONDS)
             .protocols(listOf(Protocol.HTTP_1_1))
             .build()
         httpClient = vodClient
@@ -109,16 +106,15 @@ class PlaybackService : MediaSessionService() {
                 /* bandwidthFraction = */ 0.65f,
             ),
         )
-        // Balance fast zapping (1.5s start) with a wider 45s-90s buffer window (+15s back-buffer)
-        // so ExoPlayer absorbs 10s HLS segments, Pluto SSAI boundaries, and ~60s CDN TCP socket drops.
+        // Balance fast zapping (1.5s start) with deep headroom for 10s HLS segments and Pluto TV
+        // SSAI transitions (3.5s after rebuffer, 30s-60s buffer window).
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 45_000,
-                /* maxBufferMs = */ 90_000,
+                /* minBufferMs = */ 30_000,
+                /* maxBufferMs = */ 60_000,
                 /* bufferForPlaybackMs = */ 1_500,
-                /* bufferForPlaybackAfterRebufferMs = */ 3_000,
+                /* bufferForPlaybackAfterRebufferMs = */ 3_500,
             )
-            .setBackBuffer(/* backBufferDurationMs = */ 15_000, /* retainBackBufferFromKeyframe = */ true)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
         val exoPlayer = ExoPlayer.Builder(this)
