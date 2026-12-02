@@ -1713,7 +1713,7 @@ private fun EveryCineChannelRows(
                 )
 
                 // Name and Subtitle
-                val isDirectStable = remember(channel.id, channel.group, channel.url) {
+                val isDirectStable = remember(channel.id, channel.name, channel.group, channel.logo, channel.url) {
                     StableStreamBadge.isStableDirectChannel(channel)
                 }
                 Column(Modifier.weight(1f)) {
