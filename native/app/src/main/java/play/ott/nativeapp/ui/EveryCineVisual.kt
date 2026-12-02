@@ -1713,6 +1713,9 @@ private fun EveryCineChannelRows(
                 )
 
                 // Name and Subtitle
+                val isDirectStable = remember(channel.id, channel.group, channel.url) {
+                    StableStreamBadge.isStableDirectChannel(channel)
+                }
                 Column(Modifier.weight(1f)) {
                     Text(
                         channel.name,
@@ -1722,13 +1725,37 @@ private fun EveryCineChannelRows(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        channel.group.ifBlank { "Ao vivo" },
-                        color = cinemaGrey,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            channel.group.ifBlank { "Ao vivo" },
+                            color = cinemaGrey,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (isDirectStable) {
+                            Box(
+                                Modifier
+                                    .background(Color(0xFF0A2E38), RoundedCornerShape(8.dp))
+                                    .border(0.75.dp, cinemaAccent.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                    .testTag("badge-direct-stable"),
+                            ) {
+                                Text(
+                                    "☁ Direto",
+                                    color = cinemaAccent,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Guia EPG button
@@ -1845,15 +1872,20 @@ private fun EveryCineMediaShowcase(
         val banners = remember(filteredEntries, recent, kind) {
             everyCineBannerEntriesForKind(filteredEntries, recent, kind)
         }
-        val sections = remember(filteredEntries, recent, state.favoriteIds, kind, categories, showcaseDepth) {
-            everyCineKindSections(
+        val sections = remember(filteredEntries, recent, state.favoriteIds, kind, categories, showcaseDepth, state.lightModeActive) {
+            val raw = everyCineKindSections(
                 entries = filteredEntries,
                 recent = recent,
                 favoriteIds = state.favoriteIds,
                 kind = kind,
                 preferredCategoryOrder = categories,
-                maxCategoryRails = maxOf(12, showcaseDepth),
+                maxCategoryRails = if (state.lightModeActive) minOf(6, maxOf(4, showcaseDepth)) else maxOf(12, showcaseDepth),
             )
+            if (state.lightModeActive) {
+                raw.map { section ->
+                    section.copy(entries = section.entries.take(play.ott.nativeapp.data.LightModePolicy.LIGHT_MAX_SHELF_ITEMS))
+                }
+            } else raw
         }
         val canLoadMore = hasRemoteCategories && categories.size > showcaseDepth
 

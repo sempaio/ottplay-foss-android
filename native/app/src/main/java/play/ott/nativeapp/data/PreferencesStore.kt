@@ -24,7 +24,7 @@ private val Context.preferences by preferencesDataStore("player")
     val forYouProfiles: Map<String, ForYouProfile> = emptyMap(),
     val favoritesByProfile: Map<String, Set<String>> = emptyMap(),
     val resumeByProfile: Map<String, Map<String, Long>> = emptyMap(),
-
+    val lightMode: String = LightModePolicy.MODE_AUTO,
 )
 
 /** A track number belongs to one manifest; only language/role/label survive replacement. */

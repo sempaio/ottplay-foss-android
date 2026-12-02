@@ -100,16 +100,55 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var resolvingSourceId: String? = null
     private var loadGeneration = 0L
     private var pending: PendingPlay? = null
-    private data class PendingPlay(val entry: MediaEntry, val stream: PlaybackStream, val positionMs: Long)
+    private data class PendingPlay(val entry: MediaEntry, val stream: PlaybackStream, val positionMs: Long, val preserveNotice: Boolean = false)
     private val telemetryClient = play.ott.nativeapp.data.PlaybackTelemetryClient()
+    private val liveFailoverSession = play.ott.nativeapp.playback.LiveFailoverSession()
+    private val deviceIsLowMemoryOrTvBox: Boolean = detectDeviceLowMemoryOrTvBox(application)
+
+    private fun detectDeviceLowMemoryOrTvBox(app: Application): Boolean = runCatching {
+        val am = app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val isLowRam = am?.isLowRamDevice == true
+        val memInfo = android.app.ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(memInfo)
+        val isTv = (app.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+            android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+        play.ott.nativeapp.data.LightModePolicy.detectLowMemoryOrTvBox(
+            isLowRamDevice = isLowRam,
+            totalMemoryBytes = memInfo.totalMem,
+            isTvDevice = isTv,
+        )
+    }.getOrDefault(false)
+
+    private fun isLiveFailoverEligible(error: PlaybackException): Boolean = when (error.errorCode) {
+        PlaybackException.ERROR_CODE_DRM_PROVISIONING_FAILED,
+        PlaybackException.ERROR_CODE_DRM_LICENSE_ACQUISITION_FAILED,
+        PlaybackException.ERROR_CODE_DRM_DISALLOWED_OPERATION,
+        PlaybackException.ERROR_CODE_DRM_SCHEME_UNSUPPORTED -> false
+        else -> true
+    }
+
     private val listener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
-            setErrorText { play.ott.nativeapp.playback.PlaybackErrors.message(getApplication(), error) }
-            val entry = state.value.playingEntry ?: return
-            viewModelScope.launch {
-                val source = availableSources().firstOrNull { it.id == entry.sourceId } ?: return@launch
-                telemetryClient.reportFailure(getApplication(), source, entry, error)
+            val entry = state.value.playingEntry
+            if (entry != null) {
+                viewModelScope.launch {
+                    val source = availableSources().firstOrNull { it.id == entry.sourceId } ?: return@launch
+                    telemetryClient.reportFailure(getApplication(), source, entry, error)
+                }
             }
+            if (entry != null && entry.kind == MediaKind.LIVE && isLiveFailoverEligible(error)) {
+                val candidates = state.value.entries + state.value.searchResults
+                val backup = liveFailoverSession.nextBackupForFailure(entry, candidates)
+                if (backup != null) {
+                    val backupLabel = repository.displayEntry(backup).name
+                    errorText = null
+                    updateState { it.copy(error = null) }
+                    setNoticeText { "Sinal instável — alternando para canal reserva: $backupLabel" }
+                    play(backup, isAutomaticFailover = true)
+                    return
+                }
+            }
+            setErrorText { play.ott.nativeapp.playback.PlaybackErrors.message(getApplication(), error) }
         }
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             controller?.let { restorePlaybackEntry(it, item) }
@@ -134,9 +173,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val profile = preferences.forYouProfiles[profileId] ?: ForYouProfile(
                     id = profileId, name = if (profileId == "default") "Principal" else "Perfil 2")
                 val recent = repository.recentByProfile.value[profileId].orEmpty()
+                val lightSetting = play.ott.nativeapp.data.LightModePolicy.sanitizeMode(preferences.lightMode)
+                val lightActive = play.ott.nativeapp.data.LightModePolicy.isLightModeActive(lightSetting, deviceIsLowMemoryOrTvBox)
                 updateState { it.copy(
                     favoriteIds = if (profileId == "default") preferences.favorites else preferences.favoritesByProfile[profileId].orEmpty(),
                     backgroundPlayback = preferences.backgroundPlayback,
+                    lightModeSetting = lightSetting,
+                    lightModeActive = lightActive,
                     forYouProfile = profile, activeForYouProfileId = profileId,
                     recent = recent, forYouRecentlyViewedKeys = recent.map { item -> ForYouEngine.key(item.entry) }.toSet()
                 ) }
@@ -484,6 +527,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             AppAction.DismissNotice -> { noticeText = null; updateState { it.copy(notice = null) } }
             AppAction.StopPlayback -> stop()
             is AppAction.SetBackgroundPlayback -> operation { repository.preferences.update { it.copy(backgroundPlayback = action.enabled) } }
+            is AppAction.SetLightMode -> operation {
+                val sanitized = play.ott.nativeapp.data.LightModePolicy.sanitizeMode(action.mode)
+                repository.preferences.update { it.copy(lightMode = sanitized) }
+            }
             is AppAction.SaveCastResumePosition -> {
                 if (action.positionMs > 0L) {
                     repository.progressWriter.enqueueRecent(
@@ -553,7 +600,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun visitedXtreamEntries(protectedKeys: Set<String> = emptySet()): List<MediaEntry> {
-        trimVisitedGroups(visitedGroups, protectedKeys)
+        val light = state.value.lightModeActive
+        trimVisitedGroups(
+            visited = visitedGroups,
+            protectedKeys = protectedKeys,
+            maxGroups = play.ott.nativeapp.data.LightModePolicy.maxVisitedGroups(light),
+            maxEntries = play.ott.nativeapp.data.LightModePolicy.maxVisitedEntries(light),
+        )
         // The same stream may be listed under two provider categories.
         // Never emit duplicate Compose card keys or delete the original stream IDs.
         return visitedGroups.values.flatten().distinctBy { it.sourceId to it.id }
@@ -581,7 +634,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val source = availableSources().firstOrNull { it.id == id }
                 val remote = if (source != null && source.kind == SourceKind.XTREAM) {
                     try {
-                        repository.searchXtreamCatalog(source, query, limitPerKind = 60)
+                        val limit = play.ott.nativeapp.data.LightModePolicy.maxSearchPerKind(state.value.lightModeActive)
+                        repository.searchXtreamCatalog(source, query, limitPerKind = limit)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -779,12 +833,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun play(entry: MediaEntry, resolved: PlaybackStream? = null) {
+    private fun play(entry: MediaEntry, resolved: PlaybackStream? = null, isAutomaticFailover: Boolean = false) {
         if (entry.playbackUnsupportedReason != null) {
             setErrorText { message(R.string.message_unsupported_playback) }
             return
         }
         if (entry.kind == MediaKind.SERIES) { dispatch(AppAction.OpenSeries(entry)); return }
+        if (!isAutomaticFailover) {
+            liveFailoverSession.onManualPlay(entry)
+        }
         // MovieDialog has already fetched Xtream get_vod_info and passes that exact entry.
         // Capture this before CloseMovie clears the dialog state on the next UI action.
         val movieDetailsLoaded = entry.kind == MediaKind.MOVIE && !state.value.isBusy &&
@@ -802,7 +859,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             ensureActive()
             if (generation != playGeneration) return@operation
             if (availableSources().firstOrNull { it.id == source.id } != source) error("Source changed during playback request")
-            val request = PendingPlay(entry, stream, position)
+            val request = PendingPlay(entry, stream, position, preserveNotice = isAutomaticFailover)
             if (controller == null) {
                 pending = request
                 updateState { it.copy(playingEntry = entry) }; setNoticeText { message(R.string.message_connecting_playback) }
@@ -831,8 +888,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         player.setMediaItem(item, PlaybackItems.startPositionMs(item))
         player.prepare()
         player.play()
-        errorText = null; noticeText = null
-        updateState { it.copy(playingEntry = request.entry, error = null, notice = null) }
+        errorText = null
+        if (!request.preserveNotice) {
+            noticeText = null
+        }
+        updateState {
+            it.copy(
+                playingEntry = request.entry,
+                error = null,
+                notice = if (request.preserveNotice) it.notice else null,
+            )
+        }
     }
 
     private fun retirePendingSource(sourceId: String) {
@@ -842,6 +908,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun stop() {
+        liveFailoverSession.reset()
         playJob?.cancel(); ++playGeneration; pending = null; resolvingSourceId = null
         controller?.stop(); controller?.clearMediaItems()
         updateState { it.copy(playingEntry = null) }

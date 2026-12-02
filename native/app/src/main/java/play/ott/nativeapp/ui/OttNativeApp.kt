@@ -810,6 +810,37 @@ internal fun SettingsDialog(state: AppUiState, onAction: (AppAction) -> Unit, cu
                     }
                     HorizontalDivider()
                 }
+                Text("Modo Leve (TV Box / pouca RAM)", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    if (state.lightModeActive) "Ativo agora — reduz uso de memória em TV Box e celulares antigos."
+                    else "Desativado — carrega catálogo completo em memória.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ActionButton(
+                        "Auto",
+                        { onAction(AppAction.SetLightMode(play.ott.nativeapp.data.LightModePolicy.MODE_AUTO)) },
+                        Modifier.weight(1f).testTag("settings-light-mode-auto"),
+                        compact = true,
+                        selected = state.lightModeSetting == play.ott.nativeapp.data.LightModePolicy.MODE_AUTO,
+                    )
+                    ActionButton(
+                        "Ativado",
+                        { onAction(AppAction.SetLightMode(play.ott.nativeapp.data.LightModePolicy.MODE_ON)) },
+                        Modifier.weight(1f).testTag("settings-light-mode-on"),
+                        compact = true,
+                        selected = state.lightModeSetting == play.ott.nativeapp.data.LightModePolicy.MODE_ON,
+                    )
+                    ActionButton(
+                        "Desativado",
+                        { onAction(AppAction.SetLightMode(play.ott.nativeapp.data.LightModePolicy.MODE_OFF)) },
+                        Modifier.weight(1f).testTag("settings-light-mode-off"),
+                        compact = true,
+                        selected = state.lightModeSetting == play.ott.nativeapp.data.LightModePolicy.MODE_OFF,
+                    )
+                }
+                HorizontalDivider()
                 if (!customerMode) {
                 Text(stringResource(R.string.library_backup), style = MaterialTheme.typography.titleSmall)
                 Text(stringResource(R.string.library_backup_description), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
