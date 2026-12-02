@@ -3,6 +3,8 @@ package play.ott.nativeapp.cast
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
@@ -12,6 +14,18 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+
+internal enum class CastTrackType {
+    AUDIO,
+    TEXT,
+}
+
+internal data class CastMediaTrack(
+    val trackId: Int,
+    val type: CastTrackType,
+    val name: String,
+    val language: String = "",
+)
 
 internal data class CastWireMessage(
     val sourceId: String,
@@ -33,6 +47,8 @@ internal data class CastMediaStatus(
     val currentTimeSec: Double,
     val durationSec: Double,
     val idleReason: String? = null,
+    val tracks: List<CastMediaTrack> = emptyList(),
+    val activeTrackIds: List<Int> = emptyList(),
 )
 
 /**
@@ -198,6 +214,22 @@ internal object GoogleCastProtocol {
         }
     }.toString()
 
+    fun buildEditTracksInfoJson(
+        requestId: Int,
+        mediaSessionId: Int,
+        activeTrackIds: List<Int>,
+    ): String = buildJsonObject {
+        put("type", "EDIT_TRACKS_INFO")
+        put("requestId", requestId)
+        put("mediaSessionId", mediaSessionId)
+        put(
+            "activeTrackIds",
+            buildJsonArray {
+                activeTrackIds.distinct().forEach { add(it) }
+            },
+        )
+    }.toString()
+
     fun buildGetStatusJson(requestId: Int): String =
         buildJsonObject {
             put("type", "GET_STATUS")
@@ -236,12 +268,40 @@ internal object GoogleCastProtocol {
         val idleReason = first["idleReason"]?.jsonPrimitive?.content
         val currentTime = first["currentTime"]?.jsonPrimitive?.doubleOrNull ?: 0.0
         val duration = first["media"]?.jsonObject?.get("duration")?.jsonPrimitive?.doubleOrNull ?: 0.0
+        val parsedTracks = first["media"]?.jsonObject?.get("tracks")?.jsonArray
+            ?.mapNotNull { elem ->
+                val obj = runCatching { elem.jsonObject }.getOrNull() ?: return@mapNotNull null
+                val trackId = obj["trackId"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                val rawType = obj["type"]?.jsonPrimitive?.content?.uppercase().orEmpty()
+                val trackType = when (rawType) {
+                    "AUDIO" -> CastTrackType.AUDIO
+                    "TEXT" -> CastTrackType.TEXT
+                    else -> return@mapNotNull null
+                }
+                val language = obj["language"]?.jsonPrimitive?.content.orEmpty().trim()
+                val rawName = obj["name"]?.jsonPrimitive?.content.orEmpty().trim()
+                val displayName = rawName.ifBlank {
+                    language.ifBlank { if (trackType == CastTrackType.AUDIO) "Áudio #$trackId" else "Legenda #$trackId" }
+                }
+                CastMediaTrack(
+                    trackId = trackId,
+                    type = trackType,
+                    name = displayName,
+                    language = language,
+                )
+            }
+            .orEmpty()
+        val activeIds = first["activeTrackIds"]?.jsonArray
+            ?.mapNotNull { runCatching { it.jsonPrimitive.intOrNull }.getOrNull() }
+            .orEmpty()
         return CastMediaStatus(
             mediaSessionId = sessionId,
             playerState = playerState,
             currentTimeSec = currentTime,
             durationSec = duration,
             idleReason = idleReason,
+            tracks = parsedTracks,
+            activeTrackIds = activeIds,
         )
     }
 

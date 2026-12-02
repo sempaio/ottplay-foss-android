@@ -29,11 +29,19 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal data class CastQualityVariant(
+    val id: String,
+    val label: String,
+    val title: String,
+    val streamUrl: String,
+)
+
 internal data class CastSessionState(
     val scanning: Boolean = false,
     val devices: List<CastDevice> = emptyList(),
     val scanStatus: String? = null,
     val connectedDevice: CastDevice? = null,
+    val castingMediaId: String = "",
     val castingTitle: String = "",
     val castingUrl: String = "",
     val rawSourceUrl: String = "",
@@ -44,6 +52,13 @@ internal data class CastSessionState(
     val tvPositionMs: Long = 0L,
     val tvDurationMs: Long = 0L,
     val tvVolume: Int = 50,
+    val availableVariants: List<CastQualityVariant> = emptyList(),
+    val activeVariantId: String? = null,
+    val availableTracks: List<CastMediaTrack> = emptyList(),
+    val activeTrackIds: List<Int> = emptyList(),
+    val nextEpisodeTitle: String? = null,
+    val episodeFinishedOnTv: Boolean = false,
+    val canRetryInBridgeMode: Boolean = false,
     val proxyStats: ProxyRuntimeStats = ProxyRuntimeStats(),
     val autoReconnectCount: Int = 0,
     val busyAction: String? = null,
@@ -82,6 +97,10 @@ internal class UniversalCastController(
     private val chromecastStatusHook: (() -> CastMediaStatus?)? = null,
     private val proxyStatsProvider: (() -> ProxyRuntimeStats)? = null,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val chromecastEditTracksHook: ((List<Int>) -> Boolean)? = null,
+    private val onResumePositionPersist: ((mediaId: String, positionMs: Long, durationMs: Long) -> Unit)? = null,
+    private val onNaturalMediaEnd: ((mediaId: String) -> Unit)? = null,
+    private val castAttemptModeExecutor: (suspend (CastDevice, String, String, Boolean, Long, Boolean) -> CastAttemptResult)? = null,
 ) {
     private val mutableState = MutableStateFlow(CastSessionState())
     val state: StateFlow<CastSessionState> = mutableState.asStateFlow()
@@ -95,8 +114,55 @@ internal class UniversalCastController(
     private val reconnectingInFlight = AtomicBoolean(false)
     @Volatile private var lastWatchdogBytesSent: Long = -1L
     @Volatile private var userPausedLocally: Boolean = false
+    @Volatile private var lastPersistedMediaId: String = ""
+    @Volatile private var lastPersistedPosMs: Long = -1L
+    @Volatile private var naturalEndNotifiedForGen: Long = -1L
+    @Volatile private var externalResumeListener: ((mediaId: String, positionMs: Long, durationMs: Long) -> Unit)? = null
+    @Volatile private var externalNaturalEndListener: ((mediaId: String) -> Unit)? = null
+    @Volatile private var lastFailedAttempt: FailedCastContext? = null
     private val diagLock = Any()
     private val diagBuffer = ArrayDeque<String>(24)
+
+    private data class FailedCastContext(
+        val device: CastDevice,
+        val rawUrl: String,
+        val title: String,
+        val isLive: Boolean,
+        val startPositionMs: Long,
+        val mediaId: String,
+        val variants: List<CastQualityVariant>,
+        val activeVariantId: String?,
+        val nextEpisodeTitle: String?,
+    )
+
+    fun setResumePositionListener(listener: ((mediaId: String, positionMs: Long, durationMs: Long) -> Unit)?) {
+        externalResumeListener = listener
+    }
+
+    fun setNaturalEndListener(listener: ((mediaId: String) -> Unit)?) {
+        externalNaturalEndListener = listener
+    }
+
+    private fun persistCurrentPositionIfVod(snapshot: CastSessionState, force: Boolean = false) {
+        if (snapshot.castingIsLive) return
+        val mediaId = snapshot.castingMediaId.trim()
+        val posMs = snapshot.tvPositionMs
+        if (mediaId.isBlank() || posMs <= 0L) return
+        if (!force && lastPersistedMediaId == mediaId && kotlin.math.abs(posMs - lastPersistedPosMs) < 4_000L) {
+            return
+        }
+        lastPersistedMediaId = mediaId
+        lastPersistedPosMs = posMs
+        runCatching { onResumePositionPersist?.invoke(mediaId, posMs, snapshot.tvDurationMs) }
+        runCatching { externalResumeListener?.invoke(mediaId, posMs, snapshot.tvDurationMs) }
+    }
+
+    private fun notifyNaturalEndOnce(gen: Long, mediaId: String) {
+        if (naturalEndNotifiedForGen == gen) return
+        naturalEndNotifiedForGen = gen
+        runCatching { onNaturalMediaEnd?.invoke(mediaId) }
+        runCatching { externalNaturalEndListener?.invoke(mediaId) }
+    }
 
     internal fun setSessionStateForTest(
         newState: CastSessionState,
@@ -221,6 +287,11 @@ internal class UniversalCastController(
         title: String,
         isLive: Boolean,
         startPositionMs: Long = 0L,
+        mediaId: String = "",
+        variants: List<CastQualityVariant> = emptyList(),
+        activeVariantId: String? = null,
+        nextEpisodeTitle: String? = null,
+        forceBridgeMode: Boolean = false,
     ): Boolean = castMediaInternal(
         context = context,
         device = device,
@@ -230,7 +301,70 @@ internal class UniversalCastController(
         startPositionMs = startPositionMs,
         isAutoReconnect = false,
         requiredCurrentGen = null,
+        preserveGeneration = false,
+        mediaId = mediaId,
+        variants = variants,
+        activeVariantId = activeVariantId,
+        nextEpisodeTitle = nextEpisodeTitle,
+        forceBridgeMode = forceBridgeMode,
     )
+
+    /**
+     * Switches quality/source variant directly on the ALREADY-CONNECTED TV/Chromecast without
+     * disconnecting the receiver or advancing the Cast session generation ID.
+     */
+    suspend fun switchVariant(
+        context: Context?,
+        variant: CastQualityVariant,
+    ): Boolean {
+        val (currentGen, current) = synchronized(stateCommitLock) {
+            sessionGeneration.current() to mutableState.value
+        }
+        val device = current.connectedDevice ?: return false
+        if (currentGen <= 0L) return false
+        val startPos = if (current.castingIsLive) 0L else current.tvPositionMs.coerceAtLeast(0L)
+        return castMediaInternal(
+            context = context,
+            device = device,
+            rawUrl = variant.streamUrl,
+            title = variant.title.ifBlank { current.castingTitle },
+            isLive = current.castingIsLive,
+            startPositionMs = startPos,
+            isAutoReconnect = false,
+            requiredCurrentGen = currentGen,
+            preserveGeneration = true,
+            mediaId = variant.id.ifBlank { current.castingMediaId },
+            variants = current.availableVariants,
+            activeVariantId = variant.id,
+            nextEpisodeTitle = current.nextEpisodeTitle,
+            forceBridgeMode = !current.castingDirectMode && current.castingUrl.isNotBlank(),
+            busyLabelOverride = "Alternando para ${variant.label}...",
+        )
+    }
+
+    /**
+     * Retries the last failed Cast/DLNA attempt forcing Wi-Fi Bridge mode (skipping Direct mode).
+     */
+    suspend fun retryLastInBridgeMode(context: Context?): Boolean {
+        val failed = lastFailedAttempt ?: return false
+        return castMediaInternal(
+            context = context,
+            device = failed.device,
+            rawUrl = failed.rawUrl,
+            title = failed.title,
+            isLive = failed.isLive,
+            startPositionMs = failed.startPositionMs,
+            isAutoReconnect = false,
+            requiredCurrentGen = null,
+            preserveGeneration = false,
+            mediaId = failed.mediaId,
+            variants = failed.variants,
+            activeVariantId = failed.activeVariantId,
+            nextEpisodeTitle = failed.nextEpisodeTitle,
+            forceBridgeMode = true,
+            busyLabelOverride = "Tentando em Modo Ponte (${failed.device.friendlyName})...",
+        )
+    }
 
     private suspend fun castMediaInternal(
         context: Context?,
@@ -241,23 +375,39 @@ internal class UniversalCastController(
         startPositionMs: Long,
         isAutoReconnect: Boolean,
         requiredCurrentGen: Long?,
+        preserveGeneration: Boolean = false,
+        mediaId: String = "",
+        variants: List<CastQualityVariant> = emptyList(),
+        activeVariantId: String? = null,
+        nextEpisodeTitle: String? = null,
+        forceBridgeMode: Boolean = false,
+        busyLabelOverride: String? = null,
     ): Boolean {
         val claimed = synchronized(stateCommitLock) {
             if (requiredCurrentGen != null && !sessionGeneration.isCurrent(requiredCurrentGen)) {
                 return@synchronized null
             }
-            val nextGen = sessionGeneration.next()
-            lanProxy.advanceMinimumGeneration(nextGen)
+            val effectiveGen = if (preserveGeneration && requiredCurrentGen != null) {
+                requiredCurrentGen
+            } else {
+                val nextGen = sessionGeneration.next()
+                lanProxy.advanceMinimumGeneration(nextGen)
+                nextGen
+            }
             val prev = mutableState.value.connectedDevice
-            clearDiag()
+            if (!preserveGeneration) {
+                clearDiag()
+            }
             mutableState.update {
                 it.copy(
                     autoReconnectCount = if (isAutoReconnect) it.autoReconnectCount + 1 else it.autoReconnectCount,
-                    busyAction = "Conectando em ${device.friendlyName}...",
+                    busyAction = busyLabelOverride ?: "Conectando em ${device.friendlyName}...",
                     errorMessage = null,
+                    canRetryInBridgeMode = false,
+                    episodeFinishedOnTv = false,
                 )
             }
-            nextGen to prev
+            effectiveGen to prev
         } ?: return false
         val (gen, prevDevice) = claimed
         val vendorTag = if (device.protocol == CastProtocol.CHROMECAST) {
@@ -266,12 +416,13 @@ internal class UniversalCastController(
             DlnaProtocol.detectVendorProfile(device).name
         }
         logDiagIfCurrent(gen, "Sessão #$gen • Alvo: ${device.friendlyName} [$vendorTag] (${device.manufacturer}/${device.modelName}) @ ${device.host}")
-        logDiagIfCurrent(gen, "Mídia: ${if (isLive) "AO VIVO" else "VOD"} • início=${startPositionMs / 1000}s")
+        logDiagIfCurrent(gen, "Mídia: ${if (isLive) "AO VIVO" else "VOD"} • início=${startPositionMs / 1000}s${if (forceBridgeMode) " • Modo Ponte forçado" else ""}")
         val appContext = context?.applicationContext
         return try {
             // Stop prior Cast v2 session ONLY when switching to a DIFFERENT TV/Chromecast
             // (reusing the active CC1AD845 session on the same Chromecast avoids STOP->LAUNCH races!)
-            if (prevDevice?.protocol == CastProtocol.CHROMECAST &&
+            if (!preserveGeneration &&
+                prevDevice?.protocol == CastProtocol.CHROMECAST &&
                 prevDevice.avTransportControlUrl != device.avTransportControlUrl
             ) {
                 withContext(Dispatchers.IO) {
@@ -282,13 +433,19 @@ internal class UniversalCastController(
 
             if (!sessionGeneration.isCurrent(gen)) return false
 
-            val outcome = if (castAttemptExecutor != null) {
-                castAttemptExecutor.invoke(device, rawUrl, title, isLive, startPositionMs)
-            } else {
-                withContext(Dispatchers.IO) {
-                    when (device.protocol) {
-                        CastProtocol.CHROMECAST -> castToChromecast(device, rawUrl, title, isLive, startPositionMs, gen)
-                        CastProtocol.DLNA -> castToDlna(device, rawUrl, title, isLive, startPositionMs, gen)
+            val outcome = when {
+                castAttemptModeExecutor != null -> {
+                    castAttemptModeExecutor.invoke(device, rawUrl, title, isLive, startPositionMs, forceBridgeMode)
+                }
+                castAttemptExecutor != null -> {
+                    castAttemptExecutor.invoke(device, rawUrl, title, isLive, startPositionMs)
+                }
+                else -> {
+                    withContext(Dispatchers.IO) {
+                        when (device.protocol) {
+                            CastProtocol.CHROMECAST -> castToChromecast(device, rawUrl, title, isLive, startPositionMs, gen, forceBridgeMode)
+                            CastProtocol.DLNA -> castToDlna(device, rawUrl, title, isLive, startPositionMs, gen, forceBridgeMode)
+                        }
                     }
                 }
             }
@@ -303,9 +460,14 @@ internal class UniversalCastController(
                     consecutiveStoppedTicks = 0
                     lastWatchdogBytesSent = -1L
                     userPausedLocally = false
+                    naturalEndNotifiedForGen = -1L
+                    lastFailedAttempt = null
+                    val effectiveVariants = if (variants.isNotEmpty()) variants else mutableState.value.availableVariants
+                    val effectiveVariantId = activeVariantId ?: effectiveVariants.firstOrNull { it.streamUrl == rawUrl }?.id
                     mutableState.update {
                         it.copy(
                             connectedDevice = device,
+                            castingMediaId = mediaId.ifBlank { it.castingMediaId },
                             castingTitle = title,
                             castingUrl = outcome.effectiveUrl,
                             rawSourceUrl = rawUrl,
@@ -314,8 +476,15 @@ internal class UniversalCastController(
                             isPlayingOnTv = true,
                             tvTransportState = "PLAYING",
                             tvPositionMs = startPositionMs.coerceAtLeast(0L),
-                            tvDurationMs = 0L,
+                            tvDurationMs = if (preserveGeneration) it.tvDurationMs else 0L,
                             tvVolume = vol.coerceIn(0, 100),
+                            availableVariants = effectiveVariants,
+                            activeVariantId = effectiveVariantId,
+                            availableTracks = if (preserveGeneration) it.availableTracks else emptyList(),
+                            activeTrackIds = if (preserveGeneration) it.activeTrackIds else emptyList(),
+                            nextEpisodeTitle = nextEpisodeTitle,
+                            episodeFinishedOnTv = false,
+                            canRetryInBridgeMode = false,
                             proxyStats = readProxyStats(),
                             autoReconnectCount = if (isAutoReconnect) it.autoReconnectCount else 0,
                             busyAction = null,
@@ -338,38 +507,68 @@ internal class UniversalCastController(
                 true
             } else {
                 val classified = CastFailureClassifier.classify(outcome.error)
+                val (friendlyMsg, suggestBridge) = CastFailureClassifier.buildFriendlyUiMessage(outcome.error)
+                val allowBridgeRetry = suggestBridge && !forceBridgeMode
+                lastFailedAttempt = FailedCastContext(
+                    device = device,
+                    rawUrl = rawUrl,
+                    title = title,
+                    isLive = isLive,
+                    startPositionMs = startPositionMs,
+                    mediaId = mediaId,
+                    variants = variants,
+                    activeVariantId = activeVariantId,
+                    nextEpisodeTitle = nextEpisodeTitle,
+                )
                 val committed = synchronized(stateCommitLock) {
                     if (!sessionGeneration.isCurrent(gen)) return@synchronized false
                     mutableState.update {
                         it.copy(
                             busyAction = null,
-                            errorMessage = outcome.error ?: classified.userHint,
+                            errorMessage = friendlyMsg,
+                            canRetryInBridgeMode = allowBridgeRetry,
                         )
                     }
                     true
                 }
                 if (!committed) return false
                 logDiagIfCurrent(gen, "[Falha/${classified.tag}] ${outcome.error ?: classified.userHint}")
-                if (appContext != null) CastRelayService.stop(appContext)
+                if (appContext != null && !preserveGeneration) CastRelayService.stop(appContext)
                 false
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             val classified = CastFailureClassifier.classify(e.message)
+            val (friendlyMsg, suggestBridge) = CastFailureClassifier.buildFriendlyUiMessage(e.message)
+            val allowBridgeRetry = suggestBridge && !forceBridgeMode
+            lastFailedAttempt = FailedCastContext(
+                device = device,
+                rawUrl = rawUrl,
+                title = title,
+                isLive = isLive,
+                startPositionMs = startPositionMs,
+                mediaId = mediaId,
+                variants = variants,
+                activeVariantId = activeVariantId,
+                nextEpisodeTitle = nextEpisodeTitle,
+            )
             val committed = synchronized(stateCommitLock) {
                 if (!sessionGeneration.isCurrent(gen)) return@synchronized false
                 mutableState.update {
                     it.copy(
                         busyAction = null,
-                        errorMessage = "Falha ao enviar para ${device.friendlyName}: ${e.message ?: classified.userHint}",
+                        errorMessage = friendlyMsg,
+                        canRetryInBridgeMode = allowBridgeRetry,
                     )
                 }
                 true
             }
             if (!committed) return false
-            lanProxy.clearStream(expectedGeneration = gen)
-            if (appContext != null) CastRelayService.stop(appContext)
+            if (!preserveGeneration) {
+                lanProxy.clearStream(expectedGeneration = gen)
+                if (appContext != null) CastRelayService.stop(appContext)
+            }
             logDiagIfCurrent(gen, "[Exceção/${classified.tag}] ${e.message ?: "erro de rede"}")
             false
         }
@@ -382,6 +581,7 @@ internal class UniversalCastController(
         isLive: Boolean,
         startPositionMs: Long,
         sessionGen: Long,
+        forceBridgeMode: Boolean = false,
     ): CastAttemptResult {
         val rewritten = DlnaProtocol.rewriteMediaUrlForCast(rawUrl, isLive)
 
@@ -389,49 +589,53 @@ internal class UniversalCastController(
         //    Chromecast pulls video straight from the origin CDN so the user can disconnect the phone from Wi-Fi!
         //    - Live Pluto TV / HTTPS+CORS HLS -> direct HTTPS manifest with HTTPS CDN segments
         //    - VOD Movies/Series -> tries resolved external CDN URL first, then HTTPS 307 redirect URL if needed
-        val directCandidate = resolveDirectChromecastCandidate(rewritten, isLive)
-        if (!sessionGeneration.isCurrent(sessionGen)) {
-            return CastAttemptResult(false, "", error = "Sessão substituída")
-        }
-        val directAttempts = if (isLive) {
-            listOfNotNull(directCandidate)
-        } else {
-            buildDirectChromecastVodCandidates(rewritten, directCandidate)
-        }
-        if (directAttempts.isNotEmpty()) {
-            for ((idx, attempt) in directAttempts.withIndex()) {
-                if (!sessionGeneration.isCurrent(sessionGen)) {
-                    return CastAttemptResult(false, "", error = "Sessão substituída")
-                }
-                val (directUrl, directMime) = attempt
-                val label = if (idx == 0) "CDN direto" else "Redirect 307 direto"
-                logDiagIfCurrent(sessionGen, "[Cast] Tentando modo direto ($label • $directMime)...")
-                val directRes = googleCastClient.connectAndLoad(
-                    device = device,
-                    mediaUrl = directUrl,
-                    title = title,
-                    contentType = directMime,
-                    isLive = isLive,
-                    startPositionMs = startPositionMs,
-                )
-                if (!sessionGeneration.isCurrent(sessionGen)) {
-                    return CastAttemptResult(false, directUrl, error = "Sessão substituída")
-                }
-                if (directRes.isSuccess) {
-                    logDiagIfCurrent(sessionGen, "[Cast] Modo direto OK ($label) — TV busca vídeo direto no CDN, celular liberável!")
-                    lanProxy.clearStream(expectedGeneration = sessionGen)
-                    return CastAttemptResult(
-                        success = true,
-                        effectiveUrl = directUrl,
-                        initialVolume = directRes.getOrNull(),
-                        isDirectMode = true,
-                    )
-                }
-                logDiagIfCurrent(sessionGen, "[Cast] Direto ($label) falhou (${directRes.exceptionOrNull()?.message ?: "erro"})")
+        if (!forceBridgeMode) {
+            val directCandidate = resolveDirectChromecastCandidate(rewritten, isLive)
+            if (!sessionGeneration.isCurrent(sessionGen)) {
+                return CastAttemptResult(false, "", error = "Sessão substituída")
             }
-            logDiagIfCurrent(sessionGen, "[Cast] Chromecast recusou URLs diretas -> ativando ponte Wi-Fi local")
+            val directAttempts = if (isLive) {
+                listOfNotNull(directCandidate)
+            } else {
+                buildDirectChromecastVodCandidates(rewritten, directCandidate)
+            }
+            if (directAttempts.isNotEmpty()) {
+                for ((idx, attempt) in directAttempts.withIndex()) {
+                    if (!sessionGeneration.isCurrent(sessionGen)) {
+                        return CastAttemptResult(false, "", error = "Sessão substituída")
+                    }
+                    val (directUrl, directMime) = attempt
+                    val label = if (idx == 0) "CDN direto" else "Redirect 307 direto"
+                    logDiagIfCurrent(sessionGen, "[Cast] Tentando modo direto ($label • $directMime)...")
+                    val directRes = googleCastClient.connectAndLoad(
+                        device = device,
+                        mediaUrl = directUrl,
+                        title = title,
+                        contentType = directMime,
+                        isLive = isLive,
+                        startPositionMs = startPositionMs,
+                    )
+                    if (!sessionGeneration.isCurrent(sessionGen)) {
+                        return CastAttemptResult(false, directUrl, error = "Sessão substituída")
+                    }
+                    if (directRes.isSuccess) {
+                        logDiagIfCurrent(sessionGen, "[Cast] Modo direto OK ($label) — TV busca vídeo direto no CDN, celular liberável!")
+                        lanProxy.clearStream(expectedGeneration = sessionGen)
+                        return CastAttemptResult(
+                            success = true,
+                            effectiveUrl = directUrl,
+                            initialVolume = directRes.getOrNull(),
+                            isDirectMode = true,
+                        )
+                    }
+                    logDiagIfCurrent(sessionGen, "[Cast] Direto ($label) falhou (${directRes.exceptionOrNull()?.message ?: "erro"})")
+                }
+                logDiagIfCurrent(sessionGen, "[Cast] Chromecast recusou URLs diretas -> ativando ponte Wi-Fi local")
+            } else {
+                logDiagIfCurrent(sessionGen, "[Cast] Origem HTTP sem CORS direto -> usando ponte Wi-Fi local com prefetch 2x .ts")
+            }
         } else {
-            logDiagIfCurrent(sessionGen, "[Cast] Origem HTTP sem CORS direto -> usando ponte Wi-Fi local com prefetch 2x .ts")
+            logDiagIfCurrent(sessionGen, "[Cast] Modo Ponte forçado — pulando tentativa direta.")
         }
 
         if (!sessionGeneration.isCurrent(sessionGen)) {
@@ -580,6 +784,7 @@ internal class UniversalCastController(
         isLive: Boolean,
         startPositionMs: Long,
         sessionGen: Long,
+        forceBridgeMode: Boolean = false,
     ): CastAttemptResult {
         val vendor = DlnaProtocol.detectVendorProfile(device)
         val sinkCaps = queryDlnaSinkCapabilities(device)
@@ -617,7 +822,7 @@ internal class UniversalCastController(
         // LG webOS gets its own dedicated multi-profile negotiation cascade with post-Play verification
         // so Samsung's proven flow remains 100% untouched!
         if (vendor == DlnaVendorProfile.LG) {
-            return castToLgDlna(device, castTarget, title, isLive, startPositionMs, sessionGen, sinkCaps)
+            return castToLgDlna(device, castTarget, title, isLive, startPositionMs, sessionGen, sinkCaps, forceBridgeMode)
         }
 
         // Best-effort Stop clears stale state on Samsung / generic renderers
@@ -632,7 +837,7 @@ internal class UniversalCastController(
         // 1. Try direct HTTP CDN mode first for non-Cloudflare-Worker VOD:
         //    Samsung/generic TVs pull directly from the CDN with ZERO phone relay — works even with phone turned off!
         val directVod = castTarget.directHttpVodUrl
-        if (!isLive && !directVod.isNullOrBlank()) {
+        if (!forceBridgeMode && !isLive && !directVod.isNullOrBlank()) {
             logDiagIfCurrent(sessionGen, "[DLNA/$vendor] Tentando VOD direto HTTP...")
             val directAttempt = tryDlnaSetUriAndPlay(
                 device = device,
@@ -705,6 +910,7 @@ internal class UniversalCastController(
         startPositionMs: Long,
         sessionGen: Long,
         sinkCaps: DlnaSinkCapabilities?,
+        forceBridgeMode: Boolean = false,
     ): CastAttemptResult {
         val rawCandidates = ArrayList<DlnaCandidateProfile>()
         if (isLive) {
@@ -757,7 +963,7 @@ internal class UniversalCastController(
             )
         } else {
             val directVod = castTarget.directHttpVodUrl
-            if (!directVod.isNullOrBlank()) {
+            if (!forceBridgeMode && !directVod.isNullOrBlank()) {
                 rawCandidates.add(
                     DlnaCandidateProfile(
                         label = "LG-VOD-direto",
@@ -1148,10 +1354,66 @@ internal class UniversalCastController(
         }
     }
 
+    suspend fun selectAudioTrack(trackId: Int): Boolean {
+        val (gen, current) = synchronized(stateCommitLock) { sessionGeneration.current() to mutableState.value }
+        val device = current.connectedDevice ?: return false
+        if (device.protocol != CastProtocol.CHROMECAST) return false
+        val targetTrack = current.availableTracks.firstOrNull { it.trackId == trackId && it.type == CastTrackType.AUDIO }
+            ?: return false
+        val activeSubtitles = current.activeTrackIds.filter { id ->
+            current.availableTracks.any { it.trackId == id && it.type == CastTrackType.TEXT }
+        }
+        val nextIds = (listOf(targetTrack.trackId) + activeSubtitles).distinct()
+        val ok = withContext(Dispatchers.IO) {
+            val hook = chromecastEditTracksHook
+            if (hook != null) hook(nextIds) else googleCastClient.setActiveTrackIds(nextIds)
+        }
+        if (ok) {
+            synchronized(stateCommitLock) {
+                if (sessionGeneration.isCurrent(gen)) {
+                    mutableState.update { it.copy(activeTrackIds = nextIds) }
+                }
+            }
+            logDiagIfCurrent(gen, "[Cast] Áudio alterado para: ${targetTrack.name}")
+        }
+        return ok
+    }
+
+    suspend fun selectSubtitleTrack(trackId: Int?): Boolean {
+        val (gen, current) = synchronized(stateCommitLock) { sessionGeneration.current() to mutableState.value }
+        val device = current.connectedDevice ?: return false
+        if (device.protocol != CastProtocol.CHROMECAST) return false
+        val targetSub = if (trackId == null) {
+            null
+        } else {
+            current.availableTracks.firstOrNull { it.trackId == trackId && it.type == CastTrackType.TEXT }
+                ?: return false
+        }
+        val activeAudio = current.activeTrackIds.filter { id ->
+            current.availableTracks.any { it.trackId == id && it.type == CastTrackType.AUDIO }
+        }
+        val nextIds = (activeAudio + listOfNotNull(targetSub?.trackId)).distinct()
+        val ok = withContext(Dispatchers.IO) {
+            val hook = chromecastEditTracksHook
+            if (hook != null) hook(nextIds) else googleCastClient.setActiveTrackIds(nextIds)
+        }
+        if (ok) {
+            synchronized(stateCommitLock) {
+                if (sessionGeneration.isCurrent(gen)) {
+                    mutableState.update { it.copy(activeTrackIds = nextIds) }
+                }
+            }
+            logDiagIfCurrent(gen, "[Cast] Legenda: ${targetSub?.name ?: "Desativada"}")
+        }
+        return ok
+    }
+
     suspend fun pollPosition() {
         val (gen, current) = synchronized(stateCommitLock) { sessionGeneration.current() to mutableState.value }
         val device = current.connectedDevice ?: return
         val stats = readProxyStats()
+        var updatedSnapshot: CastSessionState? = null
+        var reachedNaturalEnd = false
         when (device.protocol) {
             CastProtocol.CHROMECAST -> {
                 val st = if (chromecastStatusHook != null) {
@@ -1165,13 +1427,25 @@ internal class UniversalCastController(
                 synchronized(stateCommitLock) {
                     if (!sessionGeneration.isCurrent(gen)) return
                     mutableState.update { prev ->
+                        val nextPos = st?.let { (it.currentTimeSec * 1000.0).toLong().coerceAtLeast(0L) } ?: prev.tvPositionMs
+                        val nextDur = st?.takeIf { it.durationSec > 0.0 }?.let { (it.durationSec * 1000.0).toLong() } ?: prev.tvDurationMs
+                        val nextTracks = st?.tracks?.takeIf { it.isNotEmpty() } ?: prev.availableTracks
+                        val nextActiveTracks = st?.let {
+                            if (it.activeTrackIds.isNotEmpty() || it.tracks.isNotEmpty()) it.activeTrackIds else prev.activeTrackIds
+                        } ?: prev.activeTrackIds
+                        val finished = !prev.castingIsLive &&
+                            st?.idleReason.equals("FINISHED", ignoreCase = true)
+                        if (finished) reachedNaturalEnd = true
                         prev.copy(
                             proxyStats = stats,
                             tvTransportState = stateLabel ?: prev.tvTransportState,
                             isPlayingOnTv = st?.let { it.playerState == "PLAYING" || it.playerState == "BUFFERING" } ?: prev.isPlayingOnTv,
-                            tvPositionMs = st?.let { (it.currentTimeSec * 1000.0).toLong().coerceAtLeast(0L) } ?: prev.tvPositionMs,
-                            tvDurationMs = st?.takeIf { it.durationSec > 0.0 }?.let { (it.durationSec * 1000.0).toLong() } ?: prev.tvDurationMs,
-                        )
+                            tvPositionMs = nextPos,
+                            tvDurationMs = nextDur,
+                            availableTracks = nextTracks,
+                            activeTrackIds = nextActiveTracks,
+                            episodeFinishedOnTv = prev.episodeFinishedOnTv || finished,
+                        ).also { updatedSnapshot = it }
                     }
                 }
             }
@@ -1209,14 +1483,29 @@ internal class UniversalCastController(
                 synchronized(stateCommitLock) {
                     if (!sessionGeneration.isCurrent(gen)) return
                     mutableState.update { prev ->
+                        val nextPos = relMs ?: prev.tvPositionMs
+                        val nextDur = durMs?.takeIf { it > 0L } ?: prev.tvDurationMs
+                        val nextState = transportState ?: prev.tvTransportState
+                        val stoppedNearEnd = !prev.castingIsLive &&
+                            (nextState.equals("STOPPED", ignoreCase = true) || nextState.equals("NO_MEDIA_PRESENT", ignoreCase = true)) &&
+                            nextDur > 30_000L &&
+                            nextPos >= (nextDur - 15_000L)
+                        if (stoppedNearEnd) reachedNaturalEnd = true
                         prev.copy(
                             proxyStats = stats,
-                            tvTransportState = transportState ?: prev.tvTransportState,
-                            tvPositionMs = relMs ?: prev.tvPositionMs,
-                            tvDurationMs = durMs?.takeIf { it > 0L } ?: prev.tvDurationMs,
-                        )
+                            tvTransportState = nextState,
+                            tvPositionMs = nextPos,
+                            tvDurationMs = nextDur,
+                            episodeFinishedOnTv = prev.episodeFinishedOnTv || stoppedNearEnd,
+                        ).also { updatedSnapshot = it }
                     }
                 }
+            }
+        }
+        updatedSnapshot?.let { snap ->
+            persistCurrentPositionIfVod(snap, force = reachedNaturalEnd)
+            if (reachedNaturalEnd) {
+                notifyNaturalEndOnce(gen, snap.castingMediaId)
             }
         }
     }
@@ -1255,6 +1544,7 @@ internal class UniversalCastController(
             if (!sessionGeneration.isCurrent(gen)) return
             mutableState.value
         }
+        persistCurrentPositionIfVod(after, force = false)
 
         // Respect explicit user pause (local UI button or remote PAUSED / PAUSED_PLAYBACK) without
         // mistakenly treating Chromecast IDLE drops as a user pause on tick 2!
@@ -1267,6 +1557,21 @@ internal class UniversalCastController(
         }
         val nowMs = clockMs()
         val elapsedSinceStart = nowMs - castStartedAtMs
+        val normalChromecastFinish = device.protocol == CastProtocol.CHROMECAST &&
+            after.tvTransportState.contains("FINISHED", ignoreCase = true)
+        val nearVodEnd = !after.castingIsLive && after.tvDurationMs > 30_000L &&
+            after.tvPositionMs >= (after.tvDurationMs - 15_000L)
+        if (!after.castingIsLive && (normalChromecastFinish || (nearVodEnd && (after.tvTransportState.equals("STOPPED", ignoreCase = true) || after.tvTransportState.equals("NO_MEDIA_PRESENT", ignoreCase = true))))) {
+            synchronized(stateCommitLock) {
+                if (sessionGeneration.isCurrent(gen) && !mutableState.value.episodeFinishedOnTv) {
+                    mutableState.update { it.copy(episodeFinishedOnTv = true, isPlayingOnTv = false) }
+                }
+            }
+            persistCurrentPositionIfVod(after, force = true)
+            notifyNaturalEndOnce(gen, after.castingMediaId)
+            consecutiveStoppedTicks = 0
+            return
+        }
         val dropped = when (device.protocol) {
             CastProtocol.DLNA -> after.tvTransportState.equals("STOPPED", ignoreCase = true) ||
                 after.tvTransportState.equals("NO_MEDIA_PRESENT", ignoreCase = true)
@@ -1339,7 +1644,7 @@ internal class UniversalCastController(
      * Returns `true` when detached in Direct Mode, or `false` if the active stream requires the phone's Wi-Fi proxy.
      */
     suspend fun detachKeepPlaying(context: Context? = null): Boolean {
-        val device = synchronized(stateCommitLock) {
+        val detached = synchronized(stateCommitLock) {
             val current = mutableState.value
             val dev = current.connectedDevice ?: return@synchronized null
             if (!current.castingDirectMode) return@synchronized null
@@ -1350,6 +1655,7 @@ internal class UniversalCastController(
             mutableState.update {
                 it.copy(
                     connectedDevice = null,
+                    castingMediaId = "",
                     castingTitle = "",
                     castingUrl = "",
                     rawSourceUrl = "",
@@ -1358,14 +1664,23 @@ internal class UniversalCastController(
                     tvTransportState = "",
                     tvPositionMs = 0L,
                     tvDurationMs = 0L,
+                    availableVariants = emptyList(),
+                    activeVariantId = null,
+                    availableTracks = emptyList(),
+                    activeTrackIds = emptyList(),
+                    nextEpisodeTitle = null,
+                    episodeFinishedOnTv = false,
+                    canRetryInBridgeMode = false,
                     proxyStats = ProxyRuntimeStats(),
                     autoReconnectCount = 0,
                     busyAction = null,
                     errorMessage = null,
                 )
             }
-            dev
+            dev to current
         } ?: return false
+        val (device, prevSnapshot) = detached
+        persistCurrentPositionIfVod(prevSnapshot, force = true)
         logDiag("[Cast] Celular liberado — ${device.friendlyName} continua reproduzindo sozinho!")
         if (context != null) {
             CastRelayService.stop(context)
@@ -1387,15 +1702,17 @@ internal class UniversalCastController(
      * connect attempt can never resurrect this session after disconnect returns.
      */
     suspend fun disconnect(context: Context? = null) {
-        val device = synchronized(stateCommitLock) {
+        val disconnected = synchronized(stateCommitLock) {
             val closedGen = sessionGeneration.advance()
             lanProxy.invalidateAndClearUpTo(closedGen)
-            val dev = mutableState.value.connectedDevice
+            val prevSnapshot = mutableState.value
+            val dev = prevSnapshot.connectedDevice
             consecutiveStoppedTicks = 0
             userPausedLocally = false
             mutableState.update {
                 it.copy(
                     connectedDevice = null,
+                    castingMediaId = "",
                     castingTitle = "",
                     castingUrl = "",
                     rawSourceUrl = "",
@@ -1404,14 +1721,23 @@ internal class UniversalCastController(
                     tvTransportState = "",
                     tvPositionMs = 0L,
                     tvDurationMs = 0L,
+                    availableVariants = emptyList(),
+                    activeVariantId = null,
+                    availableTracks = emptyList(),
+                    activeTrackIds = emptyList(),
+                    nextEpisodeTitle = null,
+                    episodeFinishedOnTv = false,
+                    canRetryInBridgeMode = false,
                     proxyStats = ProxyRuntimeStats(),
                     autoReconnectCount = 0,
                     busyAction = null,
                     errorMessage = null,
                 )
             }
-            dev
+            dev to prevSnapshot
         }
+        val (device, prevSnapshot) = disconnected
+        persistCurrentPositionIfVod(prevSnapshot, force = true)
         if (context != null) {
             CastRelayService.stop(context)
         }

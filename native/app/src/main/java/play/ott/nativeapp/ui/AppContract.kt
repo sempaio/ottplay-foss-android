@@ -86,5 +86,6 @@ sealed interface AppAction {
     data object ImportSettings : AppAction
     data object AddDemo : AppAction
     data class SetBackgroundPlayback(val enabled: Boolean) : AppAction
+    data class SaveCastResumePosition(val entry: MediaEntry, val positionMs: Long, val durationMs: Long) : AppAction
     data class SetTrackPreference(val audio: Boolean, val preference: TrackPreference) : AppAction
 }

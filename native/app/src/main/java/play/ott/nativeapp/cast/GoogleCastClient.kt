@@ -201,6 +201,16 @@ internal class GoogleCastClient {
         )
     }
 
+    fun setActiveTrackIds(activeTrackIds: List<Int>): Boolean {
+        val tid = transportId ?: return false
+        val msid = mediaSessionId.takeIf { it >= 0 } ?: return false
+        return sendMessage(
+            tid,
+            GoogleCastProtocol.NS_MEDIA,
+            GoogleCastProtocol.buildEditTracksInfoJson(requestSeq.getAndIncrement(), msid, activeTrackIds),
+        )
+    }
+
     fun requestStatus(): CastMediaStatus? {
         val tid = transportId ?: return lastMediaStatus
         sendMessage(tid, GoogleCastProtocol.NS_MEDIA, GoogleCastProtocol.buildGetStatusJson(requestSeq.getAndIncrement()))

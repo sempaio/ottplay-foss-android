@@ -20,6 +20,7 @@ import play.ott.nativeapp.data.ForYouProfile
 import play.ott.nativeapp.data.ForYouEngine
 import play.ott.nativeapp.data.SeriesRecovery
 import play.ott.nativeapp.playback.PlaybackItems
+import play.ott.nativeapp.data.RecentPlayback
 import play.ott.nativeapp.ui.AppAction
 import play.ott.nativeapp.ui.AppUiState
 
@@ -483,6 +484,17 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             AppAction.DismissNotice -> { noticeText = null; updateState { it.copy(notice = null) } }
             AppAction.StopPlayback -> stop()
             is AppAction.SetBackgroundPlayback -> operation { repository.preferences.update { it.copy(backgroundPlayback = action.enabled) } }
+            is AppAction.SaveCastResumePosition -> {
+                if (action.positionMs > 0L) {
+                    repository.progressWriter.enqueueRecent(
+                        RecentPlayback(
+                            entry = action.entry,
+                            positionMs = action.positionMs,
+                            durationMs = action.durationMs.takeIf { it > 0L },
+                        ),
+                    )
+                }
+            }
             is AppAction.SetTrackPreference -> operation {
                 action.preference.validate()
                 repository.preferences.update {

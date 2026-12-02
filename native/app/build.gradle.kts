@@ -92,6 +92,16 @@ android {
             matchingFallbacks += "debug"
             resValue("string", "app_name", "STARLINK Visual Teste")
         }
+        // Isolated Cast v3 UX QA preview APK (never overwrites official br.starlink.iptv 0.3.22).
+        create("castPreview") {
+            initWith(getByName("debug"))
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "CUSTOMER_MODE", "true")
+            applicationIdSuffix = ".castpreview"
+            versionNameSuffix = "-cast-preview"
+            matchingFallbacks += "debug"
+            resValue("string", "app_name", "STARLINK Cast QA")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

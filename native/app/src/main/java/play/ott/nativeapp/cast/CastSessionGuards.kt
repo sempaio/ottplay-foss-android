@@ -48,57 +48,100 @@ internal data class CastFailureClassification(
     val category: CastFailureCategory,
     val tag: String,
     val userHint: String,
+    val suggestBridgeMode: Boolean = false,
 )
 
 /**
  * Classifies Cast / DLNA / upstream errors into actionable categories for diagnostics and UI messages.
  */
 internal object CastFailureClassifier {
+    const val FRIENDLY_FORMAT_OR_CODEC_HINT =
+        "Este aparelho não aceitou o formato direto deste vídeo. Tente alternar para o Modo Ponte ou escolher outra qualidade (HD/SD)."
+
     private val UPNP_701_REGEX = Regex("\\b701\\b")
     private val UPNP_714_REGEX = Regex("\\b714\\b")
     private val ORIGIN_HTTP_CODE_REGEX = Regex("\\b(?:401|403|404|410)\\b")
+    private val TS_EXT_REGEX = Regex("(?:\\.ts\\b|video/mp2t|mpeg-?ts)")
+    private val CODEC_REGEX = Regex("\\b(?:hevc|h\\.?265|ac-?3|eac-?3|dts|codec|format|formato)\\b")
+
+    fun isFormatOrCodecFailure(rawMessage: String?): Boolean {
+        val msg = rawMessage.orEmpty().lowercase(Locale.ROOT)
+        if (msg.isBlank()) return false
+        return msg.contains("upnp 701") ||
+            UPNP_701_REGEX.containsMatchIn(msg) ||
+            msg.contains("transition not available") ||
+            UPNP_714_REGEX.containsMatchIn(msg) ||
+            msg.contains("illegal mime") ||
+            msg.contains("media_src_not_supported") ||
+            msg.contains("load_failed") ||
+            msg.contains("sample-aes") ||
+            msg.contains("ext-x-map") ||
+            msg.contains("recusou") ||
+            TS_EXT_REGEX.containsMatchIn(msg) ||
+            CODEC_REGEX.containsMatchIn(msg)
+    }
 
     fun classify(rawMessage: String?, httpCode: Int? = null): CastFailureClassification {
         val msg = rawMessage.orEmpty().lowercase(Locale.ROOT)
+        // Strip query params when checking for "token" so a stream URL with `?token=...`
+        // does not shadow a real DLNA UPnP 714 / codec / format failure!
+        val msgWithoutQuery = msg.replace(Regex("https?://\\S+"), "")
         return when {
             msg.contains("upnp 701") || UPNP_701_REGEX.containsMatchIn(msg) ||
                 msg.contains("transition not available") -> CastFailureClassification(
                 category = CastFailureCategory.UPNP_TRANSITION_701,
                 tag = "UPNP_701",
-                userHint = "A TV estava trocando de estado (UPnP 701). Aguarde 1 segundo e tente novamente.",
+                userHint = FRIENDLY_FORMAT_OR_CODEC_HINT,
+                suggestBridgeMode = true,
+            )
+            msg.contains("media_src_not_supported") || msg.contains("load_failed") ||
+                UPNP_714_REGEX.containsMatchIn(msg) || msg.contains("illegal mime") ||
+                msg.contains("sample-aes") || msg.contains("ext-x-map") ||
+                msg.contains("recusou") || TS_EXT_REGEX.containsMatchIn(msg) ||
+                CODEC_REGEX.containsMatchIn(msg) -> CastFailureClassification(
+                category = CastFailureCategory.RECEIVER_UNSUPPORTED,
+                tag = "CODEC_PERFIL",
+                userHint = FRIENDLY_FORMAT_OR_CODEC_HINT,
+                suggestBridgeMode = true,
             )
             httpCode in setOf(401, 403, 404, 410) ||
-                ORIGIN_HTTP_CODE_REGEX.containsMatchIn(msg) ||
-                msg.contains("token") || msg.contains("expirad") -> CastFailureClassification(
+                ORIGIN_HTTP_CODE_REGEX.containsMatchIn(msgWithoutQuery) ||
+                msgWithoutQuery.contains("token") || msgWithoutQuery.contains("expirad") -> CastFailureClassification(
                 category = CastFailureCategory.ORIGIN_OR_TOKEN,
                 tag = "ORIGEM_TOKEN",
-                userHint = "O link de origem expirou ou recusou acesso (HTTP ${httpCode ?: "401/403"}). Reabra o canal/filme.",
+                userHint = "O link de origem expirou ou recusou acesso. Reabra o canal ou filme e tente novamente.",
+                suggestBridgeMode = false,
             )
             msg.contains("cors") || msg.contains("mixed") || msg.contains("sem https") -> CastFailureClassification(
                 category = CastFailureCategory.CORS_OR_MIXED_CONTENT,
                 tag = "CORS_HTTP",
-                userHint = "Este canal exige a Ponte Wi-Fi ativa no celular (origem HTTP sem CORS).",
+                userHint = FRIENDLY_FORMAT_OR_CODEC_HINT,
+                suggestBridgeMode = true,
             )
             msg.contains("timeout") || msg.contains("timed out") || msg.contains("unreachable") ||
                 msg.contains("connect") || msg.contains("refused") || msg.contains("sem resposta") ||
                 msg.contains("reset") || msg.contains("eof") -> CastFailureClassification(
                 category = CastFailureCategory.NETWORK_OR_TIMEOUT,
                 tag = "REDE_TIMEOUT",
-                userHint = "Falha de rede ou tempo esgotado ao falar com a TV/origem. Verifique se ambos estão no mesmo Wi-Fi.",
-            )
-            msg.contains("media_src_not_supported") || msg.contains("format") || msg.contains("codec") ||
-                UPNP_714_REGEX.containsMatchIn(msg) || msg.contains("sample-aes") ||
-                msg.contains("ext-x-map") || msg.contains("recusou") -> CastFailureClassification(
-                category = CastFailureCategory.RECEIVER_UNSUPPORTED,
-                tag = "CODEC_PERFIL",
-                userHint = "A TV/Chromecast não suportou o formato ou codec deste vídeo.",
+                userHint = "Falha de rede ou tempo esgotado ao falar com a TV. Verifique se ambos estão no mesmo Wi-Fi.",
+                suggestBridgeMode = false,
             )
             else -> CastFailureClassification(
                 category = CastFailureCategory.UNKNOWN,
                 tag = "ERRO_GERAL",
-                userHint = "Não foi possível iniciar a reprodução na TV. Abra 📋 Diagnóstico Cast para detalhes.",
+                userHint = "Não foi possível iniciar a reprodução na TV. Tente novamente ou use o Modo Ponte.",
+                suggestBridgeMode = true,
             )
         }
+    }
+
+    /**
+     * Produces a safe, user-facing UI message that NEVER leaks stream URLs, tokens, credentials,
+     * raw SOAP/XML payloads, or internal error codes.
+     */
+    fun buildFriendlyUiMessage(rawMessage: String?, httpCode: Int? = null): Pair<String, Boolean> {
+        val classified = classify(rawMessage, httpCode)
+        return classified.userHint to classified.suggestBridgeMode
     }
 }
 

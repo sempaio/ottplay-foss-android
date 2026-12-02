@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,6 +88,7 @@ internal fun UniversalCastDialog(
     onExternalCastApp: () -> Unit,
     onDismiss: () -> Unit,
     onDetachKeepPlaying: (() -> Unit)? = null,
+    onRetryInBridgeMode: (() -> Unit)? = null,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -165,15 +167,25 @@ internal fun UniversalCastDialog(
                 }
 
                 castState.errorMessage?.let { err ->
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0x33FF3B5C))
                             .border(1.dp, CastLiveRed.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
                             .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(err, color = Color(0xFFFFD6DD), fontSize = 12.sp)
+                        if (castState.canRetryInBridgeMode && onRetryInBridgeMode != null) {
+                            CastPillButton(
+                                label = "📱 Tentar em Modo Ponte",
+                                highlighted = true,
+                                accentColor = CastCyan,
+                                enabled = castState.busyAction == null,
+                                onClick = onRetryInBridgeMode,
+                            )
+                        }
                     }
                 }
 
@@ -333,12 +345,31 @@ internal fun CastingActiveOverlay(
     onDetachKeepPlaying: () -> Unit = {},
     onPrevious: (() -> Unit)? = null,
     onNext: (() -> Unit)? = null,
+    onSelectVariant: ((CastQualityVariant) -> Unit)? = null,
+    onSelectAudioTrack: ((Int) -> Unit)? = null,
+    onSelectSubtitleTrack: ((Int?) -> Unit)? = null,
+    onRetryInBridgeMode: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val device = castState.connectedDevice ?: return
     val overlayContext = LocalContext.current
     var scrubbing by remember { mutableStateOf(false) }
     var scrubMs by remember { mutableFloatStateOf(castState.tvPositionMs.toFloat()) }
+    var showTracksPanel by remember { mutableStateOf(false) }
+    var autoNextCancelled by remember(castState.castingMediaId, castState.episodeFinishedOnTv) { mutableStateOf(false) }
+    var autoNextCountdown by remember(castState.castingMediaId, castState.episodeFinishedOnTv) { mutableStateOf(5) }
+
+    LaunchedEffect(castState.episodeFinishedOnTv, castState.nextEpisodeTitle, autoNextCancelled) {
+        if (castState.episodeFinishedOnTv && !castState.nextEpisodeTitle.isNullOrBlank() && onNext != null && !autoNextCancelled) {
+            for (sec in 5 downTo 1) {
+                autoNextCountdown = sec
+                delay(1_000L)
+            }
+            if (!autoNextCancelled) {
+                onNext()
+            }
+        }
+    }
 
     // On Android 13+, request POST_NOTIFICATIONS once so the active MediaSession foreground
     // control stays pinned on the lockscreen and prevents OEM background throttling.
@@ -645,6 +676,184 @@ internal fun CastingActiveOverlay(
                         fontWeight = FontWeight.SemiBold,
                     )
                     CastPillButton("🔊 Vol +", highlighted = false) { onAdjustVolume(8) }
+                }
+            }
+
+            // Friendly error banner inside remote (e.g., variant switch or codec rejection)
+            castState.errorMessage?.let { err ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x33FF3B5C))
+                        .border(1.dp, CastLiveRed.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(err, color = Color(0xFFFFD6DD), fontSize = 11.sp)
+                    if (castState.canRetryInBridgeMode && onRetryInBridgeMode != null) {
+                        CastPillButton(
+                            label = "📱 Tentar em Modo Ponte",
+                            highlighted = true,
+                            accentColor = CastCyan,
+                            enabled = castState.busyAction == null,
+                            onClick = onRetryInBridgeMode,
+                        )
+                    }
+                }
+            }
+
+            // Quality / Variant selector without disconnecting TV
+            if (castState.availableVariants.size > 1 && onSelectVariant != null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "🎞️ Qualidade / Fonte (sem desconectar)",
+                        color = Color(0xFF9FB0C7),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        castState.availableVariants.forEach { variant ->
+                            val isActive = castState.activeVariantId == variant.id ||
+                                castState.rawSourceUrl == variant.streamUrl
+                            CastPillButton(
+                                label = variant.label,
+                                highlighted = isActive,
+                                enabled = castState.busyAction == null && !isActive,
+                                onClick = { onSelectVariant(variant) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Audio & Subtitle track selector for VOD on Chromecast / HLS
+            val audioTracks = castState.availableTracks.filter { it.type == CastTrackType.AUDIO }
+            val subtitleTracks = castState.availableTracks.filter { it.type == CastTrackType.TEXT }
+            if (!castState.castingIsLive &&
+                (audioTracks.isNotEmpty() || subtitleTracks.isNotEmpty()) &&
+                (onSelectAudioTrack != null || onSelectSubtitleTrack != null)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CastPillButton(
+                        label = if (showTracksPanel) "🔊 Áudio / Legendas ▴" else "🔊 Áudio / Legendas ▾",
+                        highlighted = showTracksPanel,
+                        onClick = { showTracksPanel = !showTracksPanel },
+                    )
+                    if (showTracksPanel) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF0A0F1A))
+                                .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (audioTracks.isNotEmpty() && onSelectAudioTrack != null) {
+                                Text("Áudio", color = CastCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    audioTracks.forEach { track ->
+                                        val selected = track.trackId in castState.activeTrackIds
+                                        CastPillButton(
+                                            label = track.name,
+                                            highlighted = selected,
+                                            onClick = { onSelectAudioTrack(track.trackId) },
+                                        )
+                                    }
+                                }
+                            }
+                            if (subtitleTracks.isNotEmpty() && onSelectSubtitleTrack != null) {
+                                Text("Legendas", color = CastCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    val noneSelected = subtitleTracks.none { it.trackId in castState.activeTrackIds }
+                                    CastPillButton(
+                                        label = "Desativada",
+                                        highlighted = noneSelected,
+                                        onClick = { onSelectSubtitleTrack(null) },
+                                    )
+                                    subtitleTracks.forEach { track ->
+                                        val selected = track.trackId in castState.activeTrackIds
+                                        CastPillButton(
+                                            label = track.name,
+                                            highlighted = selected,
+                                            onClick = { onSelectSubtitleTrack(track.trackId) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Series continuity: Next Episode banner & auto-next on natural end
+            val nextEp = castState.nextEpisodeTitle
+            if (!castState.castingIsLive && !nextEp.isNullOrBlank() && onNext != null) {
+                if (castState.episodeFinishedOnTv && !autoNextCancelled) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CastGreen.copy(alpha = 0.16f))
+                            .border(1.dp, CastGreen.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            "⏭ Próximo episódio em ${autoNextCountdown}s: $nextEp",
+                            color = Color(0xFFD2FDE8),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CastPillButton(
+                                label = "▶ Reproduzir agora",
+                                highlighted = true,
+                                accentColor = CastGreen,
+                                onClick = onNext,
+                            )
+                            CastPillButton(
+                                label = "Cancelar",
+                                highlighted = false,
+                                onClick = { autoNextCancelled = true },
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        CastPillButton(
+                            label = "⏭ Próximo: ${nextEp.take(28)}",
+                            highlighted = false,
+                            onClick = onNext,
+                        )
+                    }
                 }
             }
 

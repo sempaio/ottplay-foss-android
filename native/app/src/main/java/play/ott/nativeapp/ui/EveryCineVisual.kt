@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import play.ott.nativeapp.R
 import play.ott.nativeapp.ScreenOrientationPolicy
+import play.ott.nativeapp.cast.CastQualityVariant
 import play.ott.nativeapp.cast.CastSessionHost
 import play.ott.nativeapp.cast.CastingActiveOverlay
 import play.ott.nativeapp.cast.UniversalCastController
@@ -198,6 +199,23 @@ internal fun EveryCineVisualApp(
         }
     }
 
+    // Persist TV playback progress into local resume_position/recent history during Cast, Detach, and Disconnect
+    androidx.compose.runtime.DisposableEffect(castController, state.playingEntry?.id, state.episodes) {
+        castController.setResumePositionListener { mediaId, posMs, durMs ->
+            val targetEntry = when {
+                state.playingEntry?.id == mediaId -> state.playingEntry
+                else -> state.episodes.firstOrNull { it.id == mediaId }
+                    ?: state.entries.firstOrNull { it.id == mediaId }
+            }
+            if (targetEntry != null && targetEntry.kind != MediaKind.LIVE && posMs > 0L) {
+                onAction(AppAction.SaveCastResumePosition(targetEntry, posMs, durMs))
+            }
+        }
+        onDispose {
+            castController.setResumePositionListener(null)
+        }
+    }
+
     // Automatically forward channel/episode changes to an already-connected Smart TV
     LaunchedEffect(state.playingEntry?.id, castState.connectedDevice?.avTransportControlUrl) {
         val entry = state.playingEntry ?: return@LaunchedEffect
@@ -210,6 +228,11 @@ internal fun EveryCineVisualApp(
             url = resolveCurrentStreamUrl(entry, controller)
         }
         if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+            val variants = buildCastVariantsForEntry(entry, state.entries)
+            val nextEpTitle = if (entry.kind != MediaKind.LIVE && state.episodes.isNotEmpty()) {
+                val idx = state.episodes.indexOfFirst { it.id == entry.id }
+                if (idx in 0 until state.episodes.lastIndex) state.episodes[idx + 1].name else null
+            } else null
             // Stop local ExoPlayer completely while casting so it frees the upstream IPTV connection
             // slot (max_connections=1) and stops saturating the phone's Wi-Fi radio with 60s buffering!
             controller?.stop()
@@ -220,6 +243,10 @@ internal fun EveryCineVisualApp(
                 title = entry.name,
                 isLive = entry.kind == MediaKind.LIVE,
                 startPositionMs = 0L,
+                mediaId = entry.id,
+                variants = variants,
+                activeVariantId = entry.id,
+                nextEpisodeTitle = nextEpTitle,
             )
         }
     }
@@ -325,6 +352,21 @@ internal fun EveryCineVisualApp(
                         },
                         onPrevious = onPrevItem,
                         onNext = onNextItem,
+                        onSelectVariant = { variant ->
+                            lastCastEntryId = variant.id
+                            castScope.launch {
+                                castController.switchVariant(rootContext, variant)
+                            }
+                        },
+                        onSelectAudioTrack = { trackId ->
+                            castScope.launch { castController.selectAudioTrack(trackId) }
+                        },
+                        onSelectSubtitleTrack = { trackId ->
+                            castScope.launch { castController.selectSubtitleTrack(trackId) }
+                        },
+                        onRetryInBridgeMode = {
+                            castScope.launch { castController.retryLastInBridgeMode(rootContext) }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -541,6 +583,11 @@ internal fun EveryCineVisualApp(
                 if (currentPlaying != null) {
                     val streamUrl = resolveCurrentStreamUrl(currentPlaying, controller)
                     val posMs = if (currentPlaying.kind == MediaKind.LIVE) 0L else (controller?.currentPosition ?: 0L)
+                    val variants = buildCastVariantsForEntry(currentPlaying, state.entries)
+                    val nextEpTitle = if (currentPlaying.kind != MediaKind.LIVE && state.episodes.isNotEmpty()) {
+                        val idx = state.episodes.indexOfFirst { it.id == currentPlaying.id }
+                        if (idx in 0 until state.episodes.lastIndex) state.episodes[idx + 1].name else null
+                    } else null
                     lastCastEntryId = currentPlaying.id
                     // Stop local ExoPlayer completely so it releases the upstream IPTV connection & Wi-Fi radio
                     controller?.stop()
@@ -552,6 +599,10 @@ internal fun EveryCineVisualApp(
                             title = currentPlaying.name,
                             isLive = currentPlaying.kind == MediaKind.LIVE,
                             startPositionMs = posMs,
+                            mediaId = currentPlaying.id,
+                            variants = variants,
+                            activeVariantId = currentPlaying.id,
+                            nextEpisodeTitle = nextEpTitle,
                         )
                         if (ok) {
                             showCastDialog = false
@@ -596,6 +647,15 @@ internal fun EveryCineVisualApp(
             onDismiss = {
                 castController.clearError()
                 showCastDialog = false
+            },
+            onRetryInBridgeMode = {
+                castScope.launch {
+                    val ok = castController.retryLastInBridgeMode(rootContext)
+                    if (ok) {
+                        showCastDialog = false
+                        fullscreen = true
+                    }
+                }
             },
         )
     }
@@ -2092,4 +2152,25 @@ private fun EveryCineMovieDetail(
             }
         }
     }
+}
+
+private fun buildCastVariantsForEntry(
+    entry: MediaEntry,
+    allEntries: List<MediaEntry>,
+): List<CastQualityVariant> {
+    if (entry.kind != MediaKind.LIVE || allEntries.isEmpty()) return emptyList()
+    val groupCard = liveQualityCards(allEntries).firstOrNull { card ->
+        card.options.any { it.id == entry.id }
+    } ?: return emptyList()
+    if (groupCard.options.size <= 1) return emptyList()
+    return groupCard.options
+        .filter { it.url.startsWith("http://", ignoreCase = true) || it.url.startsWith("https://", ignoreCase = true) }
+        .map { opt ->
+            CastQualityVariant(
+                id = opt.id,
+                label = qualityName(opt.name) ?: opt.name,
+                title = opt.name,
+                streamUrl = opt.url,
+            )
+        }
 }
