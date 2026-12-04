@@ -14,10 +14,7 @@ class LiveQualityGroupsTest {
             entry("Globo RJ FHD", "TV Brasileira"),
             entry("Globo SP HD", "TV Brasileira"),
         )
-        val cards = liveQualityCards(items) {
-            play.ott.nativeapp.data.SmartLiveCatalog.category(
-                it, setOf("Abertos", "TV Brasileira"))
-        }
+        val cards = liveQualityCards(items)
         assertEquals(2, cards.size)
         val rio = cards.first { it.displayName == "Globo RJ" }
         assertEquals(3, rio.options.size)
@@ -49,7 +46,7 @@ class LiveQualityGroupsTest {
             entry("TELECINE CULT FHD H.265", "CANAIS: TELECINE ✨"),
             entry("TELECINE CULT HD", "Telecine"),
         )
-        val cards = liveQualityCards(source) { it.group }
+        val cards = liveQualityCards(source)
         assertEquals(2, cards.size)
         val action = cards.first { it.displayName == "TELECINE ACTION" }
         assertEquals(4, action.options.size)
