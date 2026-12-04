@@ -265,9 +265,7 @@ fun OttNativeApp(
             if (tab == LibraryTab.LIVE) {
                 val byNetwork = if (liveNetwork.isBlank()) visibleEntries
                     else visibleEntries.filter { SmartLiveCatalog.network(it) == liveNetwork }
-                val cards = liveQualityCards(SmartLiveCatalog.prominentFirst(byNetwork)) { entry ->
-                    SmartLiveCatalog.category(entry, availableLiveLabels)
-                }
+                val cards = liveQualityCards(SmartLiveCatalog.prominentFirst(byNetwork))
                 if (group == "Séries") LiveSeasonGroups.join(cards) else cards
             } else visibleEntries.map { LiveQualityCard(it, it.name, listOf(it)) }
         }
