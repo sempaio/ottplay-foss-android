@@ -12,7 +12,7 @@ internal data class LiveQualityCard(
 )
 
 private data class QualityLabel(val base: String, val quality: String?, val codec: String?)
-private val codecSuffix = Regex("""\s*\[(H\.?265|HEVC|H\.?264|AVC)\]\s*$""", RegexOption.IGNORE_CASE)
+private val codecSuffix = Regex("""(?:\s+\[(H\.?265|HEVC|H\.?264|AVC)\]|\s+(H\.?265|HEVC|H\.?264|AVC))\s*$""", RegexOption.IGNORE_CASE)
 private val qualitySuffix = Regex("""\s+(4K|UHD|FULL[\s-]*HD|FHD|HD|SD)\s*$""", RegexOption.IGNORE_CASE)
 private val resolutionSuffix = Regex("""\s*\((2160p|1080p|720p|480p)\)\s*$""", RegexOption.IGNORE_CASE)
 private fun canonicalChannelName(name: String): String = when {
@@ -24,7 +24,8 @@ private fun canonicalChannelName(name: String): String = when {
 private fun describe(name: String): QualityLabel {
     val raw = name.trim()
     val codecMatch = codecSuffix.find(raw)
-    val codec = when (codecMatch?.groupValues?.get(1)?.uppercase(Locale.ROOT)?.replace(".", "")) {
+    val codecToken = codecMatch?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }
+    val codec = when (codecToken?.uppercase(Locale.ROOT)?.replace(".", "")) {
         "H265", "HEVC" -> "H.265"
         "H264", "AVC" -> "H.264"
         else -> null
@@ -63,27 +64,24 @@ private fun rank(label: String?): Int = when {
     else -> 0
 }
 
-/** Merge only explicit renditions of the same channel within the same source/category.
- *  Different program numbers and regional affiliates are distinct channel identities.
- *  VOD/series, untagged streams and same-quality duplicates remain distinct.
+/** Group renditions by exact normalized channel identity within one source.
+ *  Provider category labels do not split the same channel into separate cards.
+ *  Regional affiliates and numbered channels remain distinct; VOD/series never join.
+ *  Untagged default streams join a family only when that family also has a tagged rendition.
  */
-internal fun liveQualityCards(
-    entries: List<MediaEntry>,
-    categoryKey: (MediaEntry) -> String = { it.group.trim().lowercase(Locale.ROOT) },
-): List<LiveQualityCard> {
+internal fun liveQualityCards(entries: List<MediaEntry>): List<LiveQualityCard> {
     val groups = LinkedHashMap<String, MutableList<MediaEntry>>()
     for ((index, entry) in entries.withIndex()) {
         val label = describe(entry.name)
-        val key = if (entry.kind == MediaKind.LIVE && label.quality != null && label.base.isNotBlank()) {
-            listOf(entry.sourceId, categoryKey(entry).lowercase(Locale.ROOT),
-                label.base.lowercase(Locale.ROOT)).joinToString("\u0000")
+        val key = if (entry.kind == MediaKind.LIVE && label.base.isNotBlank()) {
+            listOf(entry.sourceId, label.base.lowercase(Locale.ROOT)).joinToString("\u0000")
         } else "single:$index"
         groups.getOrPut(key) { mutableListOf() }.add(entry)
     }
     val output = ArrayList<LiveQualityCard>(groups.size)
     for (items in groups.values) {
-        val distinctQualities = items.mapNotNull { qualityName(it.name) }.toSet()
-        if (items.size > 1 && distinctQualities.size > 1) {
+        val hasTaggedRendition = items.any { qualityName(it.name) != null }
+        if (items.size > 1 && hasTaggedRendition) {
             val sorted = items.sortedWith(compareByDescending<MediaEntry> { rank(qualityName(it.name)) })
             output += LiveQualityCard(items.first(), describe(items.first().name).base, sorted)
         } else {
