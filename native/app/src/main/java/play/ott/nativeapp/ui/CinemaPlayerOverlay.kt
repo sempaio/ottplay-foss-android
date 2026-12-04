@@ -133,6 +133,9 @@ internal fun CinemaPlayerOverlay(
     }
 
     val isLive = entry.kind == MediaKind.LIVE
+    val qualityVariants = remember(entry.id, drawerItems) {
+        if (isLive) play.ott.nativeapp.playback.LiveBackupChannelSelector.qualityVariants(entry, drawerItems) else emptyList()
+    }
     var controlsVisible by remember(entry.id) { mutableStateOf(true) }
     var interactionNonce by remember { mutableIntStateOf(0) }
     var locked by remember { mutableStateOf(false) }
@@ -775,6 +778,14 @@ internal fun CinemaPlayerOverlay(
                             if (!isLive && onNext != null) {
                                 CinemaActionChip("⏭ Próx. Ep.") { bumpHud(); onNext() }
                             }
+                            if (isLive && qualityVariants.size > 1 && onSelectDrawerItem != null) {
+                                val currentTier = qualityName(entry.name)?.uppercase(java.util.Locale.ROOT) ?: "HD"
+                                CinemaActionChip(
+                                    label = "📺 $currentTier (${qualityVariants.size})",
+                                    highlighted = true,
+                                    onClick = { drawerMode = CinemaDrawerMode.QUALITY },
+                                )
+                            }
                             if (isLive && onOpenEpg != null) {
                                 CinemaActionChip("📋 Guia") { bumpHud(); onOpenEpg() }
                             }
@@ -942,7 +953,7 @@ internal fun CinemaPlayerOverlay(
                 CinemaSideDrawer(
                     mode = drawerMode,
                     currentEntry = entry,
-                    items = drawerItems,
+                    items = if (drawerMode == CinemaDrawerMode.QUALITY) qualityVariants else drawerItems,
                     currentSpeed = playbackSpeed,
                     onSelectEntry = { picked ->
                         drawerMode = CinemaDrawerMode.NONE
@@ -1000,6 +1011,7 @@ private fun CinemaSideDrawer(
                 when (mode) {
                     CinemaDrawerMode.CHANNELS -> "Canais (${items.size})"
                     CinemaDrawerMode.EPISODES -> "Episódios (${items.size})"
+                    CinemaDrawerMode.QUALITY -> "Qualidade (${items.size})"
                     CinemaDrawerMode.SPEED -> "Velocidade"
                     CinemaDrawerMode.NONE -> ""
                 },
@@ -1061,7 +1073,11 @@ private fun CinemaSideDrawer(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            "${idx + 1}",
+                            if (mode == CinemaDrawerMode.QUALITY) {
+                                qualityName(item.name)?.uppercase(java.util.Locale.ROOT) ?: "TV"
+                            } else {
+                                "${idx + 1}"
+                            },
                             color = if (selected) CinemaCyan else Color(0xFF8A96A8),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,

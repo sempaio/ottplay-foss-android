@@ -16,6 +16,7 @@ internal enum class CinemaDrawerMode {
     NONE,
     CHANNELS,
     EPISODES,
+    QUALITY,
     SPEED,
 }
 

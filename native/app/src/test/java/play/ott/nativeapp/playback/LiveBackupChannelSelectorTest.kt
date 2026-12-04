@@ -86,4 +86,19 @@ class LiveBackupChannelSelectorTest {
         session.onManualPlay(ch1)
         assertNotNull(session.nextBackupForFailure(ch1, pool))
     }
+
+    @Test
+    fun qualityVariantsOrdersFrom4kToSdAndKeepsDistinctChannelsSeparate() {
+        val sd = live("1", "SporTV 2 SD", "http://host1/sd.m3u8")
+        val fhd = live("2", "SporTV 2 FHD", "http://host1/fhd.m3u8")
+        val hd = live("3", "SporTV 2 HD", "http://host1/hd.m3u8")
+        val uhd = live("4", "SporTV 2 4K", "http://host1/4k.m3u8")
+        val other = live("5", "SporTV 3 FHD", "http://host1/sp3.m3u8")
+
+        val variants = LiveBackupChannelSelector.qualityVariants(
+            current = hd,
+            candidates = listOf(sd, fhd, hd, uhd, other),
+        )
+        assertEquals(listOf("4", "2", "3", "1"), variants.map { it.id })
+    }
 }

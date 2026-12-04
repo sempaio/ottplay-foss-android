@@ -105,6 +105,48 @@ internal object LiveBackupChannelSelector {
             )
         )
     }
+
+    private fun displayQualityOrder(entry: MediaEntry): Int {
+        val q = qualityName(entry.name).orEmpty().uppercase(Locale.ROOT)
+        return when {
+            q.startsWith("4K") || q.startsWith("UHD") || q.startsWith("2160P") -> 0
+            q.startsWith("FHD") || q.startsWith("1080P") -> 1
+            q.startsWith("HD") || q.startsWith("720P") -> 2
+            q.startsWith("SD") || q.startsWith("480P") -> 3
+            else -> 4
+        }
+    }
+
+    /**
+     * Returns all playable live variants (including [current]) for the same logical channel,
+     * sorted cleanly from highest to lowest resolution (4K -> FHD -> HD -> SD).
+     */
+    fun qualityVariants(current: MediaEntry, candidates: List<MediaEntry>): List<MediaEntry> {
+        if (current.kind != MediaKind.LIVE) return emptyList()
+        val targetKey = normalizeChannelKey(current.name)
+        if (targetKey.isBlank()) return listOf(current)
+        val pool = buildList {
+            add(current)
+            candidates.forEach { candidate ->
+                if (candidate.kind == MediaKind.LIVE &&
+                    candidate.sourceId == current.sourceId &&
+                    candidate.playbackUnsupportedReason == null &&
+                    normalizeChannelKey(candidate.name) == targetKey
+                ) {
+                    add(candidate)
+                }
+            }
+        }
+        return pool
+            .distinctBy { it.id }
+            .sortedWith(
+                compareBy<MediaEntry>(
+                    { displayQualityOrder(it) },
+                    { if (StableStreamBadge.isStableDirectChannel(it)) 0 else 1 },
+                    { it.name.lowercase(Locale.ROOT) },
+                )
+            )
+    }
 }
 
 /**
