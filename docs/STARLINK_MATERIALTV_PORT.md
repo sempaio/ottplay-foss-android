@@ -1,0 +1,68 @@
+# STARLINK IPTV — Port Android baseado no MaterialTV
+
+## Objetivo confirmado
+Criar um aplicativo Android independente chamado **STARLINK IPTV**, usando o projeto [MaterialTV](https://github.com/hasan-ege/MaterialTV) como base funcional e preservando sua organização original de telas, navegação, categorias e recursos. A identidade visual será STARLINK (preto, azul/ciano neon e detalhes magenta), usando a imagem enviada pelo usuário como referência para a barra inferior flutuante e para a experiência da área de esportes.
+
+## Decisões confirmadas pelo usuário
+- Primeira entrega: **Android somente**. Android TV e Samsung Tizen ficam para etapas posteriores.
+- Nome exibido: **STARLINK IPTV**.
+- Estrutura: manter a organização original do MaterialTV; não inventar uma arquitetura de navegação diferente.
+- Catálogo: painel **M81** como fonte principal, incluindo todas as fontes IPTV cadastradas e os conteúdos de canais, filmes e séries.
+- Acesso: recomendado login com usuário e senha do painel M81; o painel deve administrar as credenciais/conexões dos provedores quando houver suporte no contrato de API.
+- O usuário declarou possuir autorização do titular para modificar, usar comercialmente e distribuir o MaterialTV. Registrar e preservar a autorização escrita antes da distribuição pública. O repositório contém texto de licença próprio que restringe uso comercial, apesar do badge MIT no README; a autorização específica do titular é a base informada pelo usuário.
+
+## Regras de segurança do projeto
+1. Não alterar a branch `main` nem substituir o aplicativo STARLINK existente.
+2. Desenvolver isoladamente nesta branch: `feat/starlink-materialtv-android`.
+3. Não copiar credenciais, tokens, URLs privadas com segredo ou dados de assinantes para o código-fonte.
+4. Não incluir playlists, filmes, séries ou canais de terceiros no APK; o app deve consumir apenas o catálogo autorizado fornecido pelo painel/conta do usuário.
+5. Não afirmar que a integração M81 está concluída até localizar e testar o contrato real de autenticação, catálogo, EPG e reprodução.
+6. Preservar atribuições e avisos de licença do projeto-base e registrar a autorização do titular.
+
+## Base técnica identificada no MaterialTV
+- Kotlin, Jetpack Compose e Material 3.
+- Arquitetura MVVM / Clean Architecture, com ViewModels e repositórios.
+- Integração Xtream Codes e M3U, catálogo por categorias e EPG.
+- Player Media3/ExoPlayer, LibVLC e LibMPV.
+- TMDB para enriquecimento de metadados.
+- Room/SQLCipher, favoritos, histórico/retomar reprodução, downloads e cache de imagens.
+- Requisitos do README: JDK 17+, Android SDK 36, minSdk 26 (Android 8.0+).
+
+## Plano de implementação
+### Fase 1 — Importação e baseline
+- Importar a base autorizada do MaterialTV para um projeto STARLINK isolado.
+- Renomear namespace/applicationId e metadados para STARLINK sem quebrar manifest, Hilt, Room, workers, deep links ou player.
+- Registrar versão upstream e commit de origem.
+- Executar build e testes de baseline antes de alterações visuais.
+
+### Fase 2 — Identidade STARLINK
+- Aplicar tema escuro STARLINK, paleta azul/ciano e acentos magenta.
+- Adaptar logo, splash, ícones, tipografia e componentes sem remover telas/estados originais.
+- Adaptar a barra inferior segundo a referência enviada, sem alterar os fluxos internos originais sem necessidade.
+
+### Fase 3 — Integração M81
+- Descobrir e documentar endpoints reais e autenticação disponíveis no painel.
+- Implementar login M81 com sessão segura, renovação/expiração e mensagens de erro claras.
+- Mapear catálogo completo: live, VOD, séries, categorias, capas, sinopses, metadados e EPG.
+- Mapear IDs estáveis, paginação, sincronização incremental, cache e indisponibilidade de fontes.
+- Garantir que URLs de reprodução sejam entregues/validadas pelo painel e nunca gravadas como segredo no APK.
+
+### Fase 4 — Validação
+- Build debug reproduzível.
+- Testes unitários para autenticação, mapeamento do catálogo e sincronização.
+- Testes de navegação, favoritos, histórico e reprodução.
+- Testes reais em Android físico, incluindo HLS, troca de canal, retomada e falhas de rede.
+- Não gerar release assinado nem distribuir antes da aprovação do usuário.
+
+## Critérios mínimos de aceite
+- O app abre como STARLINK IPTV e não como MaterialTV.
+- A estrutura e recursos originais do MaterialTV continuam acessíveis.
+- Login M81 funciona sem exigir ao usuário credenciais Xtream separadas quando o painel puder intermediar.
+- O catálogo do painel aparece sem perda de categorias, capas, metadados ou EPG disponíveis.
+- Reprodução e retomada passam por testes em aparelho Android.
+- O aplicativo original permanece intacto; toda mudança fica nesta branch até aprovação.
+
+## Pendências técnicas reais
+- Obter o contrato/API atual do M81 para autenticação, catálogo, EPG e URLs de reprodução.
+- Confirmar o pacote/namespace final STARLINK e o endpoint de produção do painel.
+- Arquivar a autorização escrita do titular do MaterialTV no repositório, se o usuário desejar.
