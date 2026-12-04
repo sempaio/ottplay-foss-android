@@ -32,9 +32,7 @@ class LiveQualityGroupsTest {
             entry("Globo RJ FHD", "CANAIS: ABERTOS ✨"),
             entry("Globo SP HD", "TV Brasileira"),
         )
-        val cards = liveQualityCards(input) { media ->
-            play.ott.nativeapp.data.XtreamDisplayGroups.label(media.group, media.kind)
-        }
+        val cards = liveQualityCards(input)
         assertEquals(2, cards.size)
         val rj = cards.first { it.displayName == "Globo RJ" }
         assertEquals(2, rj.options.size)
@@ -99,7 +97,8 @@ class LiveQualityGroupsTest {
     @Test fun neverMergeDifferentKindsCategoriesOrSources() {
         val cards = liveQualityCards(listOf(entry("SporTV HD"), entry("SporTV FHD", "Variedades"),
             entry("SporTV 4K", source = "other"), entry("SporTV SD", kind = MediaKind.MOVIE)))
-        assertEquals(4, cards.size)
+        assertEquals(3, cards.size)
+        assertEquals(2, cards.first { it.displayName == "SporTV" }.options.size)
     }
 
     @Test fun unknownQualityOrRepeatedNameIsNotSilentlyMerged() {
