@@ -41,6 +41,27 @@ class LiveQualityGroupsTest {
         assertEquals(input.take(2).map { it.id }.toSet(), rj.options.map { it.id }.toSet())
     }
 
+
+    @Test fun telecineBaseAndAllQualityCodecsBecomeOneSelectableCardAcrossProviderGroups() {
+        val source = listOf(
+            entry("TELECINE ACTION FHD H.265", "CANAIS: TELECINE ✨"),
+            entry("TELECINE ACTION", "CANAIS: TELECINE ✨"),
+            entry("TELECINE ACTION FHD", "Telecine"),
+            entry("TELECINE ACTION HD", "Canais: Telecine"),
+            entry("TELECINE CULT FHD H.265", "CANAIS: TELECINE ✨"),
+            entry("TELECINE CULT HD", "Telecine"),
+        )
+        val cards = liveQualityCards(source) { it.group }
+        assertEquals(2, cards.size)
+        val action = cards.first { it.displayName == "TELECINE ACTION" }
+        assertEquals(4, action.options.size)
+        assertEquals(source.take(4).map { it.id }.toSet(), action.options.map { it.id }.toSet())
+        assertEquals("FHD H.265", qualityName(action.options.first { it.name.endsWith("H.265") } .name))
+        assertTrue(action.options.any { it.name == "TELECINE ACTION" })
+        val cult = cards.first { it.displayName == "TELECINE CULT" }
+        assertEquals(2, cult.options.size)
+    }
+
     private fun entry(name: String, group: String = "Esportes", kind: MediaKind = MediaKind.LIVE, source: String = "starlink") =
         MediaEntry(id = "${source}:${group}:${name}", sourceId = source, name = name, group = group, kind = kind)
 
