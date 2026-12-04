@@ -66,3 +66,12 @@ Criar um aplicativo Android independente chamado **STARLINK IPTV**, usando o pro
 - Obter o contrato/API atual do M81 para autenticação, catálogo, EPG e URLs de reprodução.
 - Confirmar o pacote/namespace final STARLINK e o endpoint de produção do painel.
 - Arquivar a autorização escrita do titular do MaterialTV no repositório, se o usuário desejar.
+
+
+## Registro de execução — 2026-12-04
+- Repositório de origem confirmado: `hasan-ege/MaterialTV`, branch `main`, árvore Git observada no commit `e0e21442edeb9ae66bfd93db8e5263b0471894c7`.
+- Confirmado no código: `namespace` e `applicationId` originais são `com.hasanege.materialtv`; nome exibido vem de `@string/app_name`; o app declara minSdk 26 e targetSdk 35.
+- Confirmado no arquivo LICENSE: o texto versionado é uma licença pessoal/não comercial e reserva direitos comerciais ao titular. O README declara MIT, portanto há conflito documental que precisa ser resolvido pela autorização específica do titular antes da distribuição.
+- A ferramenta GitHub disponível nesta execução lê arquivos e grava commits, mas não oferece operação de fork nem transferência de arquivo ZIP/binário de repositório. O ambiente de execução também não conseguiu clonar o GitHub. Por isso, a importação integral do código-fonte ainda não foi realizada; não foi criado APK nem declarada compilação.
+- O repositório privado do painel M81 continua sem leitura de conteúdo pelo conector. A integração não pode ser implementada com segurança até o contrato real do painel estar acessível.
+- Próximo passo técnico bloqueante: habilitar acesso de leitura do GitHub App ao repositório privado M81 e disponibilizar um caminho de importação integral do repositório MaterialTV (fork no GitHub ou clone em ambiente com acesso ao GitHub).
