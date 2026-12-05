@@ -479,11 +479,11 @@ class PlayerActivity : ComponentActivity() {
         if (liveStreamId == -1) return
         liveStallWatchdogJob?.cancel()
         liveStallWatchdogJob = lifecycleScope.launch {
-            kotlinx.coroutines.delay(9000L)
+            kotlinx.coroutines.delay(6000L)
             val playing = playerEngine?.isPlaying() == true
             val buffering = playerEngine?.isBuffering() == true
             if (!playing && !isFinishing && !isDestroyed) {
-                android.util.Log.w("PlayerActivity", "Watchdog live: parado por 9s (buffering=$buffering), tentando failover.")
+                android.util.Log.w("PlayerActivity", "Watchdog live: parado por 6s (buffering=$buffering), tentando failover.")
                 tryNextLiveVariant("Conexão lenta")
             }
         }
@@ -1304,11 +1304,12 @@ class PlayerActivity : ComponentActivity() {
                      initializeResolvedPlayer(directFromAbr, 0L)
                      return@setOnErrorCallback
                  }
-                 // Se /live-hls/*.m3u8 falhar (ex.: servidor Xtream genérico sem rota live-hls), tenta .ts antes do failover
+                 // Se /live-hls/*.m3u8 falhar (canal .ts puro sem HLS renovável), usa LibVLC (--http-reconnect) no .ts
                  val failingUrl = currentUrl
                  if (isLiveStream && failingUrl != null && failingUrl.contains("/live-hls/")) {
                      val tsFallback = failingUrl.replace("/live-hls/", "/live/").replace(".m3u8", ".ts")
-                     android.util.Log.w("PlayerActivity", "live-hls falhou (${error.message}); tentando fallback .ts.")
+                     android.util.Log.w("PlayerActivity", "live-hls falhou (${error.message}); alternando para .ts no LibVLC.")
+                     engineType = EngineType.VLC
                      initializeResolvedPlayer(tsFallback, 0L)
                      return@setOnErrorCallback
                  }

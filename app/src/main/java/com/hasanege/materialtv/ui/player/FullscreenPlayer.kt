@@ -393,7 +393,8 @@ fun FullscreenPlayer(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.TopStart)
-                            .padding(16.dp),
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -567,7 +568,8 @@ fun FullscreenPlayer(
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(16.dp)
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -578,7 +580,12 @@ fun FullscreenPlayer(
                                     modifier = Modifier.width(80.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(text = formatDuration(sliderValue.toLong()), color = Color.White)
+                                    Text(
+                                        text = if (isLiveStream) "● AO VIVO" else formatDuration(sliderValue.toLong()),
+                                        color = if (isLiveStream) Color(0xFFFF5252) else Color.White,
+                                        fontWeight = if (isLiveStream) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = if (isLiveStream) 12.sp else 14.sp
+                                    )
                                 }
                                 if (isBuffering) {
                                     LinearWavyProgressIndicator(
@@ -680,7 +687,10 @@ fun FullscreenPlayer(
                                     modifier = Modifier.width(80.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(text = formatDuration(duration), color = Color.White)
+                                    Text(
+                                        text = if (isLiveStream || duration <= 0L) "" else formatDuration(duration),
+                                        color = Color.White
+                                    )
                                 }
                             }
                         }

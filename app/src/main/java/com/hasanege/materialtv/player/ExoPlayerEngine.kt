@@ -77,13 +77,13 @@ class ExoPlayerEngine : PlayerEngine {
             .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        // Buffer fluido estilo Starlink/Media3: elimina engasgos em .ts e HLS ao vivo e VOD
+        // Buffer fluido estilo Starlink/Media3: elimina engasgos em HLS ao vivo e VOD com retomada rápida
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 5000,   // Min buffer 5s
-                50000,  // Max buffer 50s (mesma fluidez do Media3 padrão)
-                1500,   // Buffer inicial 1.5s
-                3000    // Buffer pós-rebuffer 3s
+                50000,  // Max buffer 50s
+                1000,   // Buffer inicial 1s (zapping rápido)
+                2000    // Buffer pós-rebuffer 2s (retomada ágil)
             )
             .setBackBuffer(
                 10000,  // Keep 10s back buffer
