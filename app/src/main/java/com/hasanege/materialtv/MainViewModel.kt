@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.hasanege.materialtv.data.M3uRepository
 import com.hasanege.materialtv.model.AuthUserInfo
 import com.hasanege.materialtv.network.CredentialsManager
+import com.hasanege.materialtv.network.M81LoginRequest
+import com.hasanege.materialtv.network.M81Panel
 import com.hasanege.materialtv.network.RetrofitClient
 import com.hasanege.materialtv.network.SessionManager
 import kotlinx.coroutines.launch
@@ -17,6 +19,7 @@ import kotlinx.serialization.json.JsonObject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import androidx.lifecycle.ViewModel
+import retrofit2.HttpException
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
@@ -29,6 +32,7 @@ class MainViewModel @Inject constructor(
     var password by mutableStateOf("")
     
     var m3uUrl by mutableStateOf("")
+    var isStarlinkLogin by mutableStateOf(true)
     var isM3uLogin by mutableStateOf(false)
 
     var isLoading by mutableStateOf(false)
@@ -44,10 +48,88 @@ class MainViewModel @Inject constructor(
     }
 
     fun onLoginClick(onSuccess: () -> Unit) {
-        if (isM3uLogin) {
-            loginM3u(onSuccess)
-        } else {
-            loginXtream(onSuccess)
+        when {
+            isStarlinkLogin -> loginStarlink(onSuccess)
+            isM3uLogin -> loginM3u(onSuccess)
+            else -> loginXtream(onSuccess)
+        }
+    }
+
+    private fun loginStarlink(onSuccess: () -> Unit) {
+        val login = username.trim()
+        if (login.isBlank() || password.isBlank()) {
+            error = "Informe seu usuário e sua senha."
+            return
+        }
+
+        viewModelScope.launch {
+            isLoading = true
+            error = null
+            try {
+                val deviceId = credentialsManager.getOrCreateDeviceId()
+                val auth = RetrofitClient.getM81AuthApi().login(
+                    M81LoginRequest(
+                        login = login,
+                        password = password,
+                        deviceId = deviceId
+                    )
+                )
+                val token = auth.sessionToken ?: auth.accessToken
+                if (!auth.authorized || token.isNullOrBlank()) {
+                    throw IllegalStateException("O painel não autorizou este acesso.")
+                }
+
+                credentialsManager.saveCredentials(M81Panel.BASE_URL, login, password)
+                credentialsManager.saveAppSession(token, deviceId)
+                SessionManager.initializeM81(
+                    M81Panel.BASE_URL,
+                    login,
+                    password,
+                    token,
+                    deviceId
+                )
+
+                val response = SessionManager.getApiService().authenticate(login, password)
+                val json = Json { ignoreUnknownKeys = true }
+                val userInfoJson = (response as? JsonObject)?.get("user_info") as? JsonObject
+                val authUserInfo = userInfoJson?.let {
+                    json.decodeFromJsonElement(AuthUserInfo.serializer(), it)
+                }
+
+                if (authUserInfo?.auth == 1) {
+                    SessionManager.userInfo = authUserInfo
+                    com.hasanege.materialtv.sync.SyncScheduler.schedulePeriodicSync(
+                        application,
+                        login,
+                        login,
+                        password
+                    )
+                    onSuccess()
+                } else {
+                    SessionManager.clear()
+                    credentialsManager.clearCredentials()
+                    error = "Não foi possível carregar sua conta. Confira seus dados e tente novamente."
+                }
+            } catch (e: HttpException) {
+                SessionManager.clear()
+                credentialsManager.clearAppSession()
+                error = when (e.code()) {
+                    401 -> "Usuário ou senha incorretos."
+                    403 -> "Sua conta está bloqueada ou vencida. Entre em contato com o atendimento."
+                    429 -> "Muitas tentativas de acesso. Aguarde alguns minutos e tente novamente."
+                    else -> "Não foi possível acessar o painel. Tente novamente."
+                }
+            } catch (e: java.net.UnknownHostException) {
+                SessionManager.clear()
+                error = "Não foi possível encontrar o painel. Verifique sua conexão com a internet."
+            } catch (e: Exception) {
+                SessionManager.clear()
+                credentialsManager.clearAppSession()
+                error = "Falha ao entrar no STARLINK IPTV. Verifique sua conexão e tente novamente."
+                android.util.Log.e("MainViewModel", "Falha na autenticação STARLINK: ${e.javaClass.simpleName}")
+            } finally {
+                isLoading = false
+            }
         }
     }
 
@@ -56,15 +138,15 @@ class MainViewModel @Inject constructor(
         android.util.Log.d("MainViewModel", "M3U URL: [REDACTED]")
         
         if (m3uUrl.isBlank()) {
-            error = "Please enter M3U URL"
+            error = "Informe a URL da lista M3U."
             android.util.Log.e("MainViewModel", "M3U URL is blank")
             return
         }
 
         // Basic URL validation
         if (!m3uUrl.startsWith("http://") && !m3uUrl.startsWith("https://")) {
-            error = "URL must start with http:// or https://"
-            android.util.Log.e("MainViewModel", "Invalid URL format: ${com.hasanege.materialtv.utils.StringUtils.sanitizeUrl(m3uUrl)}")
+            error = "A URL precisa começar com http:// ou https://."
+            android.util.Log.e("MainViewModel", "Formato de URL inválido.: ${com.hasanege.materialtv.utils.StringUtils.sanitizeUrl(m3uUrl)}")
             return
         }
 
@@ -80,7 +162,7 @@ class MainViewModel @Inject constructor(
                 
                 // Verify playlist is not empty
                 if (M3uRepository.getPlaylistSize() == 0) {
-                    val errorMsg = "Playlist is empty or invalid format"
+                    val errorMsg = "A lista está vazia ou em um formato inválido."
                     error = errorMsg
                     android.util.Log.e("MainViewModel", errorMsg)
                     return@launch
@@ -97,7 +179,7 @@ class MainViewModel @Inject constructor(
                 android.util.Log.d("MainViewModel", "=== M3U Login Successful ===")
                 onSuccess()
             } catch (e: java.net.UnknownHostException) {
-                val errorMsg = "Cannot reach server. Check your internet connection."
+                val errorMsg = "Não foi possível acessar o servidor. Verifique sua conexão com a internet."
                 error = errorMsg
                 android.util.Log.e("MainViewModel", errorMsg)
             } catch (e: java.net.MalformedURLException) {
@@ -105,11 +187,11 @@ class MainViewModel @Inject constructor(
                 error = errorMsg
                 android.util.Log.e("MainViewModel", errorMsg)
             } catch (e: java.io.IOException) {
-                val errorMsg = "Network error: ${e.javaClass.simpleName}"
+                val errorMsg = "Erro de conexão. Verifique sua internet e tente novamente."
                 error = errorMsg
                 android.util.Log.e("MainViewModel", errorMsg)
             } catch (e: Exception) {
-                val errorMsg = "Failed to load playlist: ${e.javaClass.simpleName}: ${e.message}"
+                val errorMsg = "Não foi possível carregar a lista. Confira o endereço e tente novamente."
                 error = errorMsg
                 android.util.Log.e("MainViewModel", "=== M3U Login Failed ===")
                 android.util.Log.e("MainViewModel", "Exception type: ${e.javaClass.name}")
@@ -122,7 +204,7 @@ class MainViewModel @Inject constructor(
 
     private fun loginXtream(onSuccess: () -> Unit) {
         if (serverUrl.isBlank() || username.isBlank() || password.isBlank()) {
-            error = "Please fill all fields"
+            error = "Preencha todos os campos."
             return
         }
         val finalUrl = if (serverUrl.startsWith("http://") || serverUrl.startsWith("https://")) {
@@ -137,6 +219,7 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             isLoading = true
             try {
+                credentialsManager.clearAppSession()
                 SessionManager.initialize(server, username, password)
                 val apiService = SessionManager.getApiService()
                 val response = apiService.authenticate(user, pass)
@@ -158,22 +241,22 @@ class MainViewModel @Inject constructor(
 
                             onLoginSuccess()
                         } else {
-                            error = "Invalid credentials or inactive user."
+                            error = "Usuário ou senha incorretos, ou conta inativa."
                             SessionManager.clear()
                             credentialsManager.clearCredentials()
                         }
                     } else {
-                        error = "Login failed: Malformed user info in server response."
+                        error = "Não foi possível interpretar os dados da conta enviados pelo servidor."
                         SessionManager.clear()
                         credentialsManager.clearCredentials()
                     }
                 } else {
-                    error = "Login failed: Unexpected response from server."
+                    error = "O servidor enviou uma resposta inesperada durante o login."
                     SessionManager.clear()
                     credentialsManager.clearCredentials()
                 }
             } catch (e: Exception) {
-                error = "Login failed: ${e.message}"
+                error = "Não foi possível entrar. Verifique seus dados e tente novamente."
                 SessionManager.clear()
             } finally {
                 isLoading = false
