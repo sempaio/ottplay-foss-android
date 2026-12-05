@@ -25,11 +25,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.hasanege.materialtv"
+        applicationId = "com.sempaio.starlinkiptv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "3.2"
+        versionCode = 1
+        versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
