@@ -86,3 +86,5 @@ Criar um aplicativo Android independente chamado **STARLINK IPTV**, usando o pro
 - Workflow corrigido para usar o SDK pré-instalado no runner Ubuntu 24.04 e instalar explicitamente platform-tools, Android 36 e Build Tools 36. Uma nova execução foi iniciada; ainda sem resultado final confirmado neste registro.
 - **Ainda não há APK validado.** A importação da base está concluída, mas renomeação/identidade STARLINK, integração M81 e testes de reprodução ainda não foram implementados.
 - O repositório privado M81 continua sem acesso de leitura nesta conexão; será necessário habilitar a permissão do GitHub App ou fornecer os arquivos/contrato da API sem segredos.
+
+- Segurança: foram removidos de `gradle.properties` os valores de assinatura que estavam versionados, além do caminho local de Java específico do computador do autor original. Como esses valores já existiram em commits do histórico, devem ser considerados expostos e substituídos pelo titular; não reutilizar as credenciais antigas. A compilação debug não deve depender de assinatura release.
