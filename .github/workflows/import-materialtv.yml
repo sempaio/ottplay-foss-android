@@ -37,6 +37,8 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/hasan-ege/MaterialTV.git /tmp/materialtv
           rsync -a --exclude='.git' --exclude='.github' /tmp/materialtv/ ./
+          # Do not carry the upstream developer's local Java path or release-signing values into this repo.
+          sed -i '/^org.gradle.java.home=/d; /^MYAPP_RELEASE_.*=/d' gradle.properties
           git add -A
           if ! git diff --cached --quiet; then
             git commit -m "Import upstream MaterialTV source baseline"
