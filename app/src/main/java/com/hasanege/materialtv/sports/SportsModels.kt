@@ -55,13 +55,92 @@ data class SportsEvent(
     }
 }
 
+enum class MatchDetailTab(val labelPt: String) {
+    OVERVIEW("Visão geral"),
+    LINEUPS("Escalações"),
+    STANDINGS("Classificação"),
+    CHANNELS("Canais")
+}
+
+data class MatchStatComparison(
+    val label: String,
+    val homeValue: String,
+    val awayValue: String,
+    val homeNumeric: Float? = null,
+    val awayNumeric: Float? = null
+)
+
+data class MatchLineupPlayer(
+    val jersey: String,
+    val name: String,
+    val position: String,
+    val isStarter: Boolean = true
+)
+
+data class MatchTeamLineup(
+    val teamName: String,
+    val formation: String? = null,
+    val players: List<MatchLineupPlayer> = emptyList()
+)
+
+data class MatchStandingRow(
+    val rank: Int,
+    val teamName: String,
+    val teamLogo: String? = null,
+    val gamesPlayed: String = "-",
+    val wins: String = "-",
+    val draws: String = "-",
+    val losses: String = "-",
+    val diff: String = "-",
+    val points: String = "-",
+    val isHighlighted: Boolean = false
+)
+
+data class MatchStandingGroup(
+    val title: String,
+    val rows: List<MatchStandingRow> = emptyList()
+)
+
+data class MatchVideoClip(
+    val id: String,
+    val headline: String,
+    val thumbnailUrl: String? = null,
+    val durationSeconds: Int = 0,
+    val videoUrl: String? = null
+) {
+    fun formattedDuration(): String {
+        if (durationSeconds <= 0) return ""
+        val mins = durationSeconds / 60
+        val secs = durationSeconds % 60
+        return "%d:%02d".format(mins, secs)
+    }
+}
+
+data class SportsMatchDetail(
+    val eventId: String,
+    val venueName: String? = null,
+    val venueImageUrl: String? = null,
+    val oddsText: String? = null,
+    val homeAbbr: String = "",
+    val awayAbbr: String = "",
+    val stats: List<MatchStatComparison> = emptyList(),
+    val lineups: List<MatchTeamLineup> = emptyList(),
+    val standings: List<MatchStandingGroup> = emptyList(),
+    val videos: List<MatchVideoClip> = emptyList()
+)
+
 data class SportsUiState(
     val isLoading: Boolean = false,
     val selectedCategory: SportCategory = SportCategory.ALL,
     val selectedDay: SportsDayFilter = SportsDayFilter.TODAY,
     val events: List<SportsEvent> = emptyList(),
     val sportsChannels: List<LiveStream> = emptyList(),
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val selectedEvent: SportsEvent? = null,
+    val matchDetail: SportsMatchDetail? = null,
+    val isLoadingDetail: Boolean = false,
+    val followedTeams: Set<String> = emptySet(),
+    val remindedEventIds: Set<String> = emptySet()
 ) {
     val categoryEvents: List<SportsEvent>
         get() = if (selectedCategory == SportCategory.ALL) {

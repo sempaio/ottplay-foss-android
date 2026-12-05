@@ -123,6 +123,20 @@ fun SportsScreen(
         }
     }
 
+    fun openVideoClip(clip: com.hasanege.materialtv.sports.MatchVideoClip) {
+        val clipUrl = clip.videoUrl
+        if (clipUrl.isNullOrBlank()) {
+            android.widget.Toast.makeText(context, "Clipe de vídeo indisponível no momento.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(context, PlayerActivity::class.java).apply {
+            putExtra("URI", clipUrl)
+            putExtra("TITLE", clip.headline)
+            putExtra("IS_DOWNLOADED_FILE", false)
+        }
+        context.startActivity(intent)
+    }
+
     val starlinkCyan = MaterialTheme.colorScheme.primary
     val starlinkMagenta = MaterialTheme.colorScheme.tertiary
     val bgBrush = Brush.verticalGradient(
@@ -324,10 +338,10 @@ fun SportsScreen(
                                 onWatch = {
                                     when {
                                         event.matchedChannels.size == 1 -> openChannel(event.matchedChannels.first())
-                                        else -> selectedEventForChannels = event
+                                        else -> sportsViewModel.openMatchDetail(event)
                                     }
                                 },
-                                onDetails = { selectedEventForChannels = event }
+                                onDetails = { sportsViewModel.openMatchDetail(event) }
                             )
                         }
                     }
@@ -401,70 +415,37 @@ fun SportsScreen(
                 }
             }
         }
-    }
 
-    // Match Details + Channel Selector Bottom Sheet
-    val activeEvent = selectedEventForChannels
-    if (activeEvent != null) {
-        val candidates = activeEvent.matchedChannels.ifEmpty { uiState.sportsChannels.take(15) }
-        ModalBottomSheet(
-            onDismissRequest = { selectedEventForChannels = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = activeEvent.leagueName,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = starlinkCyan,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = activeEvent.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (activeEvent.broadcasts.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Transmissão oficial: ${activeEvent.broadcasts.joinToString(", ")}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = starlinkMagenta
-                    )
+        // Tela completa de Detalhes da Partida (estilo Material IPTV: Hero, Odds, Lembrete, Seguir, Highlights + 4 Abas)
+        val activeDetailEvent = uiState.selectedEvent
+        if (activeDetailEvent != null) {
+            SportsMatchDetailScreen(
+                event = activeDetailEvent,
+                detail = uiState.matchDetail,
+                isLoading = uiState.isLoadingDetail,
+                followedTeams = uiState.followedTeams,
+                isReminded = uiState.remindedEventIds.contains(activeDetailEvent.id),
+                fallbackSportsChannels = uiState.sportsChannels,
+                onBack = { sportsViewModel.closeMatchDetail() },
+                onToggleRemind = {
+                    sportsViewModel.toggleRemindEvent(activeDetailEvent.id)
+                    val active = !uiState.remindedEventIds.contains(activeDetailEvent.id)
+                    android.widget.Toast.makeText(
+                        context,
+                        if (active) "Lembrete ativado para ${activeDetailEvent.homeTeam}" else "Lembrete removido",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onToggleFollowTeam = { team ->
+                    sportsViewModel.toggleFollowTeam(team)
+                },
+                onPlayChannel = { ch ->
+                    openChannel(ch)
+                },
+                onPlayVideoClip = { clip ->
+                    openVideoClip(clip)
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = if (activeEvent.matchedChannels.isNotEmpty()) {
-                        "Canais disponíveis no seu plano M81:"
-                    } else {
-                        "Não identificado automaticamente; escolha um canal esportivo do seu plano:"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(14.dp))
-                LazyColumn(
-                    modifier = Modifier.height(280.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(candidates, key = { it.streamId ?: (it.name ?: "c").hashCode() }) { ch ->
-                        SportsChannelRow(
-                            channel = ch,
-                            onClick = {
-                                selectedEventForChannels = null
-                                openChannel(ch)
-                            },
-                            horizontalPadding = 0.dp
-                        )
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-            }
+            )
         }
     }
 }
