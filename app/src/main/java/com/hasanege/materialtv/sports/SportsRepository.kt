@@ -26,10 +26,19 @@ class SportsRepository @Inject constructor() {
 
     private val leagues = listOf(
         SportsLeagueConfig(SportCategory.SOCCER, "soccer/bra.1", "Brasileirão Série A"),
+        SportsLeagueConfig(SportCategory.SOCCER, "soccer/bra.2", "Brasileirão Série B"),
+        SportsLeagueConfig(SportCategory.SOCCER, "soccer/bra.copa_do_brazil", "Copa do Brasil"),
         SportsLeagueConfig(SportCategory.SOCCER, "soccer/conmebol.libertadores", "Libertadores"),
+        SportsLeagueConfig(SportCategory.SOCCER, "soccer/conmebol.sudamericana", "Sul-Americana"),
         SportsLeagueConfig(SportCategory.SOCCER, "soccer/uefa.champions", "Champions League"),
+        SportsLeagueConfig(SportCategory.SOCCER, "soccer/uefa.europa", "Europa League"),
         SportsLeagueConfig(SportCategory.SOCCER, "soccer/eng.1", "Premier League"),
+        SportsLeagueConfig(SportCategory.SOCCER, "soccer/esp.1", "La Liga"),
+        SportsLeagueConfig(SportCategory.SOCCER, "soccer/ita.1", "Serie A Itália"),
+        SportsLeagueConfig(SportCategory.SOCCER, "soccer/ger.1", "Bundesliga"),
+        SportsLeagueConfig(SportCategory.SOCCER, "soccer/fra.1", "Ligue 1"),
         SportsLeagueConfig(SportCategory.BASKETBALL, "basketball/nba", "NBA"),
+        SportsLeagueConfig(SportCategory.NFL, "football/nfl", "NFL"),
         SportsLeagueConfig(SportCategory.MMA, "mma/ufc", "UFC"),
         SportsLeagueConfig(SportCategory.MOTORSPORT, "racing/f1", "Fórmula 1")
     )
@@ -59,8 +68,16 @@ class SportsRepository @Inject constructor() {
         sorted
     }
 
+    private fun dateRangeQuery(): String {
+        val zone = java.time.ZoneId.of("America/Sao_Paulo")
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd")
+        val today = java.time.LocalDate.now(zone)
+        val end = today.plusDays(2)
+        return "${today.format(fmt)}-${end.format(fmt)}"
+    }
+
     private fun fetchLeagueEvents(league: SportsLeagueConfig): List<SportsEvent> {
-        val url = "https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard"
+        val url = "https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard?dates=${dateRangeQuery()}"
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")

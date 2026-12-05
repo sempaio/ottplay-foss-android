@@ -749,6 +749,8 @@ class PlayerActivity : ComponentActivity() {
     ) {
         // Clear old segments immediately so stale skip buttons don't linger
         skipDbSegments = null
+        // TV ao vivo não usa SkipDB nem busca de filmes no TMDB.
+        if (liveStreamId != -1) return
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 var localJsonFile: java.io.File? = null
@@ -819,21 +821,22 @@ class PlayerActivity : ComponentActivity() {
                 if (imdbId.isNullOrBlank() && !currentTitle.isNullOrBlank()) {
                     try {
                         val cleanName = com.hasanege.materialtv.repository.cleanMediaTitle(currentTitle)
-                        val tmdbKey = com.hasanege.materialtv.data.SettingsRepository.getInstance(this@PlayerActivity).tmdbApiKey.firstOrNull()?.takeIf { it.isNotBlank() } ?: "8265a9a08a2a898d3632d4b2d308064a"
-
-                        if (seriesId > 0 || season != null) {
-                            val searchRes = tmdbApiService.searchTv(cleanName, tmdbKey)
-                            val firstMatch = searchRes.results?.firstOrNull()
-                            if (firstMatch != null) {
-                                val detailRes = tmdbApiService.getTvDetail(firstMatch.id, tmdbKey)
-                                imdbId = detailRes.externalIds?.imdbId?.takeIf { it.isNotBlank() }
-                            }
-                        } else {
-                            val searchRes = tmdbApiService.searchMovie(cleanName, tmdbKey)
-                            val firstMatch = searchRes.results?.firstOrNull()
-                            if (firstMatch != null) {
-                                val detailRes = tmdbApiService.getMovieDetail(firstMatch.id, tmdbKey)
-                                imdbId = detailRes.externalIds?.imdbId?.takeIf { it.isNotBlank() }
+                        val tmdbKey = com.hasanege.materialtv.data.SettingsRepository.getInstance(this@PlayerActivity).tmdbApiKey.firstOrNull()?.takeIf { it.isNotBlank() }
+                        if (tmdbKey != null) {
+                            if (seriesId > 0 || season != null) {
+                                val searchRes = tmdbApiService.searchTv(cleanName, tmdbKey)
+                                val firstMatch = searchRes.results?.firstOrNull()
+                                if (firstMatch != null) {
+                                    val detailRes = tmdbApiService.getTvDetail(firstMatch.id, tmdbKey)
+                                    imdbId = detailRes.externalIds?.imdbId?.takeIf { it.isNotBlank() }
+                                }
+                            } else {
+                                val searchRes = tmdbApiService.searchMovie(cleanName, tmdbKey)
+                                val firstMatch = searchRes.results?.firstOrNull()
+                                if (firstMatch != null) {
+                                    val detailRes = tmdbApiService.getMovieDetail(firstMatch.id, tmdbKey)
+                                    imdbId = detailRes.externalIds?.imdbId?.takeIf { it.isNotBlank() }
+                                }
                             }
                         }
                         if (!imdbId.isNullOrBlank()) {
@@ -1091,7 +1094,7 @@ class PlayerActivity : ComponentActivity() {
         savePlaybackPosition()
 
         currentSeriesEpisode = episode
-        this.title = episode.title ?: "${episode.episodeNum}. Bölüm"
+        this.title = episode.title ?: "Episódio ${episode.episodeNum}"
 
         // Clear stale SkipDB segments from previous episode
         skipDbSegments = null

@@ -36,7 +36,7 @@ fun EpgBottomSheet(
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
             Text(
-                text = "Yayın Akışı",
+                text = "Programação",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -52,7 +52,7 @@ fun EpgBottomSheet(
                 }
                 is EpgUiState.Empty -> {
                     Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                        Text("Yayın akışı bulunamadı.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Programação não disponível.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 is EpgUiState.Error -> {

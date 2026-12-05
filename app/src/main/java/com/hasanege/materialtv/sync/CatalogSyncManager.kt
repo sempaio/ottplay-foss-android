@@ -132,8 +132,9 @@ class CatalogSyncManager @Inject constructor(
             val response = service.getLiveStreams(username, password, categoryId = null)
             if (response is JsonNull || (response is JsonArray && response.isEmpty())) return
             val dtos = json.decodeFromJsonElement(ListSerializer(LiveStream.serializer()), response)
-            
-            val incoming = dtos.map { it.toContentEntity(profileId, it.categoryId ?: "") }
+            val deduplicated = com.hasanege.materialtv.utils.LiveChannelDeduplicator.deduplicate(dtos)
+
+            val incoming = deduplicated.map { it.toContentEntity(profileId, it.categoryId ?: "") }
             applyContentDiff(ContentType.LIVE, profileId, incoming)
         } catch (e: retrofit2.HttpException) {
             if (e.code() == 401 || e.code() == 403) throw e

@@ -619,7 +619,7 @@ private fun CurrentProgramCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Şu An Yayında",
+                    text = "Agora na TV",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
@@ -701,7 +701,7 @@ private fun EpgScheduleSection(epgUiState: EpgUiState) {
             modifier = Modifier.size(22.dp)
         )
         Text(
-            text = "Yayın Akışı",
+            text = "Programação",
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -736,7 +736,7 @@ private fun EpgScheduleSection(epgUiState: EpgUiState) {
                         )
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            "Yayın akışı bilgisi bulunamadı",
+                            "Programação não disponível",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

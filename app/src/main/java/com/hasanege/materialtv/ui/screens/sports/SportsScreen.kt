@@ -284,7 +284,7 @@ fun SportsScreen(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(uiState.upcomingEvents.take(15), key = { it.id }) { event ->
+                        items(uiState.upcomingEvents.take(40), key = { it.id }) { event ->
                             SportsMatchCard(
                                 event = event,
                                 onClick = {
@@ -468,9 +468,9 @@ private fun SportsMatchCard(
                 ) {
                     Text(
                         text = if (event.isLive) {
-                            event.statusText.ifBlank { "AO VIVO" }
+                            translateSportsStatus(event.statusText).ifBlank { "AO VIVO" }
                         } else {
-                            formatStartTimeBr(event.startTimeIso) ?: event.statusText
+                            formatStartTimeBr(event.startTimeIso) ?: translateSportsStatus(event.statusText)
                         },
                         color = if (event.isLive) magenta else MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 11.sp,
@@ -664,6 +664,18 @@ private fun SportsChannelRow(
                 tint = MaterialTheme.colorScheme.primary
             )
         }
+    }
+}
+
+private fun translateSportsStatus(raw: String): String {
+    val trimmed = raw.trim()
+    return when (trimmed.lowercase()) {
+        "scheduled" -> "Agendado"
+        "in progress" -> "Em andamento"
+        "halftime", "ht" -> "Intervalo"
+        "ft", "final", "full time" -> "Encerrado"
+        "postponed" -> "Adiado"
+        else -> trimmed
     }
 }
 

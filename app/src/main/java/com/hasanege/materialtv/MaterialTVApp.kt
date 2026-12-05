@@ -2242,7 +2242,7 @@ fun LiveStreamContentRow(
                                     )
                                     androidx.compose.foundation.layout.Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "LIVE",
+                                        text = "AO VIVO",
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = androidx.compose.ui.graphics.Color.White

@@ -355,7 +355,11 @@ private fun ProfileHeroSection(
                                 .background(MaterialTheme.colorScheme.primary)
                         )
                         Text(
-                            text = if (SessionManager.username != null) "Xtream IPTV Active" else "Local Profile",
+                            text = when {
+                            SessionManager.appSessionToken != null -> "STARLINK IPTV Ativo"
+                            SessionManager.username != null -> "Xtream IPTV Ativo"
+                            else -> "Perfil Local"
+                        },
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

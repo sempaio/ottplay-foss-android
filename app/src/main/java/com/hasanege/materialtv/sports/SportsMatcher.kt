@@ -106,6 +106,9 @@ object SportsMatcher {
                 SportCategory.BASKETBALL -> {
                     if (chName.contains("nba") || chName.contains("espn")) score += 50
                 }
+                SportCategory.NFL -> {
+                    if (chName.contains("nfl") || chName.contains("espn") || chName.contains("rede tv")) score += 50
+                }
                 SportCategory.MMA -> {
                     if (chName.contains("ufc") || chName.contains("combate")) score += 60
                 }

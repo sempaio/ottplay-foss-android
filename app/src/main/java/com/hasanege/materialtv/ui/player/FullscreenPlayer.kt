@@ -436,7 +436,7 @@ fun FullscreenPlayer(
                                       IconButton(onClick = { onShowEpg?.invoke() }) {
                                           Icon(
                                               imageVector = Icons.AutoMirrored.Filled.List,
-                                              contentDescription = "Yayın Akışı (EPG)",
+                                              contentDescription = "Programação (EPG)",
                                               tint = Color.White
                                           )
                                       }
@@ -448,7 +448,7 @@ fun FullscreenPlayer(
                                       }) {
                                           Icon(
                                               imageVector = Icons.AutoMirrored.Filled.List,
-                                              contentDescription = "Bölüm Listesi",
+                                              contentDescription = "Lista de Episódios",
                                               tint = Color.White
                                           )
                                       }
@@ -2431,7 +2431,7 @@ private fun EpisodesSelectionDialog(
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
-                            text = "Bölümler yükleniyor...",
+                            text = "Carregando episódios...",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 14.sp
                         )
@@ -2457,7 +2457,7 @@ private fun EpisodesSelectionDialog(
                                     onClick = { selectedSeason = seasonNum },
                                     label = {
                                         Text(
-                                            text = "$seasonNum. Sezon",
+                                            text = "Temporada $seasonNum",
                                             fontSize = 12.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                         )
@@ -2510,7 +2510,7 @@ private fun EpisodesSelectionDialog(
                                     onClick = { selectedSeason = seasonNum },
                                     label = {
                                         Text(
-                                            text = "$seasonNum. Sezon",
+                                            text = "Temporada $seasonNum",
                                             fontSize = 12.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                                         )
@@ -2556,7 +2556,7 @@ private fun EpisodeListItem(
     isPlaying: Boolean,
     onClick: () -> Unit
 ) {
-    val epNum = episode.episodeNum?.let { "$it. Bölüm" } ?: ""
+    val epNum = episode.episodeNum?.let { "Episódio $it" } ?: ""
     val epTitle = episode.title?.takeIf { it.isNotBlank() } ?: epNum
 
     Row(
@@ -2576,7 +2576,7 @@ private fun EpisodeListItem(
         if (isPlaying) {
             Icon(
                 imageVector = Icons.Default.PlayArrow,
-                contentDescription = "Oynatılıyor",
+                contentDescription = "Reproduzindo",
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
             )

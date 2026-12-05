@@ -118,7 +118,9 @@ class XtreamRepository @javax.inject.Inject constructor(
         send(com.hasanege.materialtv.network.Resource.Loading)
 
         catalogRepository.observeAllContents(ContentType.LIVE, username).collect { entities ->
-            val items = entities.map { it.toLiveStream() }
+            val items = com.hasanege.materialtv.utils.LiveChannelDeduplicator.deduplicate(
+                entities.map { it.toLiveStream() }
+            )
             if (categoryId != null && categoryId != "all") {
                 send(com.hasanege.materialtv.network.Resource.Success(items.filter { it.categoryId == categoryId }))
             } else {

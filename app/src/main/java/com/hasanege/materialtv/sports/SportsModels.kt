@@ -6,6 +6,7 @@ enum class SportCategory(val labelPt: String) {
     ALL("Todos"),
     SOCCER("Futebol"),
     BASKETBALL("Basquete"),
+    NFL("NFL"),
     MMA("UFC / Lutas"),
     MOTORSPORT("Automobilismo")
 }
