@@ -72,14 +72,23 @@ data class SportsUiState(
 
     val filteredEvents: List<SportsEvent>
         get() {
-            val today = LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+            // Usa a data de referência real dos eventos ativos (ou relógio local como fallback)
+            // para evitar esvaziar "Hoje" caso o relógio do aparelho divirja do servidor.
+            val anchorDate = events.firstOrNull { it.isLive }?.localDateBr()
+                ?: events.mapNotNull { it.localDateBr() }.minOrNull()
+                ?: LocalDate.now(ZoneId.of("America/Sao_Paulo"))
             return when (selectedDay) {
-                SportsDayFilter.YESTERDAY -> categoryEvents.filter { it.localDateBr() == today.minusDays(1) }
-                SportsDayFilter.TODAY -> categoryEvents.filter { it.isLive || it.localDateBr() == today }
-                SportsDayFilter.TOMORROW -> categoryEvents.filter { it.localDateBr() == today.plusDays(1) }
+                SportsDayFilter.YESTERDAY -> categoryEvents.filter {
+                    it.isCompleted || it.localDateBr()?.isBefore(anchorDate) == true
+                }
+                SportsDayFilter.TODAY -> categoryEvents.filter {
+                    it.isLive || it.localDateBr() == anchorDate || (!it.isCompleted && it.localDateBr() == null)
+                }
+                SportsDayFilter.TOMORROW -> categoryEvents.filter {
+                    it.localDateBr() == anchorDate.plusDays(1)
+                }
                 SportsDayFilter.UPCOMING -> categoryEvents.filter {
-                    val d = it.localDateBr()
-                    !it.isCompleted && (d == null || !d.isBefore(today))
+                    !it.isCompleted
                 }
             }
         }

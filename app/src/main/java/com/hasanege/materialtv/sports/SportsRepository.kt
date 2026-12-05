@@ -70,17 +70,10 @@ class SportsRepository @Inject constructor() {
         sorted
     }
 
-    private fun dateRangeQuery(): String {
-        val zone = java.time.ZoneId.of("America/Sao_Paulo")
-        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd")
-        val today = java.time.LocalDate.now(zone)
-        val start = today.minusDays(1)
-        val end = today.plusDays(3)
-        return "${start.format(fmt)}-${end.format(fmt)}"
-    }
-
     private fun fetchLeagueEvents(league: SportsLeagueConfig): List<SportsEvent> {
-        val url = "https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard?dates=${dateRangeQuery()}"
+        // Usa o scoreboard ativo oficial da liga (sem forçar ?dates= do relógio local),
+        // garantindo que jogos ao vivo e da rodada atual sempre apareçam mesmo se o relógio divergir.
+        val url = "https://site.api.espn.com/apis/site/v2/sports/${league.path}/scoreboard"
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
