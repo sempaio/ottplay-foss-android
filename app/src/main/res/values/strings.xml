@@ -62,9 +62,11 @@
 
     <!-- Login -->
     <string name="login_title">Acessar STARLINK IPTV</string>
-    <string name="login_tab_xtream">Códigos Xtream</string>
+    <string name="login_tab_starlink">STARLINK</string>
+    <string name="login_tab_xtream">Xtream</string>
     <string name="login_tab_m3u">Lista M3U</string>
-    <string name="login_m3u_url_label">URL da Lista M3U</string>
+    <string name="login_m3u_url_label">Endereço da lista M3U</string>
+    <string name="login_starlink_hint">Entre com o usuário e a senha fornecidos pela STARLINK IPTV. A conexão com o painel é automática.</string>
     <string name="login_server_url_label">URL do Servidor</string>
     <string name="login_username_label">Usuário</string>
     <string name="login_password_label">Senha</string>
