@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.ui.PlayerView
 import com.hasanege.materialtv.utils.StringUtils
+import com.hasanege.materialtv.network.SessionManager
 import java.io.File
 
 class ExoPlayerEngine : PlayerEngine {
@@ -273,7 +274,7 @@ class ExoPlayerEngine : PlayerEngine {
                 .setDefaultRequestProperties(
                     mapOf(
                         "Accept" to "*/*",
-                        "Accept-Language" to "en-US,en;q=0.9,tr;q=0.8",
+                        "Accept-Language" to "pt-BR,pt;q=0.9",
                         "Accept-Encoding" to "gzip, deflate, br",
                         "Connection" to "keep-alive",
                         "Referer" to url.substringBefore("?").substringBeforeLast("/") + "/",
