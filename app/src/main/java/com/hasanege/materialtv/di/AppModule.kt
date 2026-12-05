@@ -81,7 +81,7 @@ object AppModule {
     @Provides
     @Singleton
     fun provideOkHttpClient(): okhttp3.OkHttpClient {
-        return com.hasanege.materialtv.network.RetrofitClient.unsafeOkHttpClient
+        return com.hasanege.materialtv.network.RetrofitClient.safeOkHttpClient
     }
 
     @Provides
