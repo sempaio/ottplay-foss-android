@@ -94,6 +94,7 @@ fun FullscreenPlayer(
     onEnterPip: (() -> Unit)? = null,
     isCasting: Boolean = false,
     onCastClick: (() -> Unit)? = null,
+    onQualityClick: (() -> Unit)? = null,
     contentType: com.hasanege.materialtv.model.PlaybackContentType = when {
         isLiveStream -> com.hasanege.materialtv.model.PlaybackContentType.LIVE_TV
         currentEpisode != null || !episodes.isNullOrEmpty() || onSelectEpisode != null -> com.hasanege.materialtv.model.PlaybackContentType.SERIES
@@ -459,6 +460,17 @@ fun FullscreenPlayer(
                                       // Hidden
                                   }
                               }
+
+                             // Botão de Qualidade estilo YouTube (Automático / FHD / HD / SD) em TV ao vivo
+                             if (isLiveStream && onQualityClick != null) {
+                                 IconButton(onClick = { onQualityClick() }) {
+                                     Icon(
+                                         imageVector = Icons.Default.HighQuality,
+                                         contentDescription = "Qualidade do vídeo",
+                                         tint = Color.White
+                                     )
+                                 }
+                             }
 
                              // Cast para TV (Samsung, LG, DLNA - direto sem passar pelo celular)
                              if (onCastClick != null) {

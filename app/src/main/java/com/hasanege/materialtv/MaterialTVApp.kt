@@ -876,7 +876,7 @@ fun HomeScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.MoreVert,
-                                            contentDescription = "Daha Fazla",
+                                            contentDescription = "Mais opções",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(24.dp)
                                         )
@@ -1547,7 +1547,7 @@ fun <T> HeroCarousel(
             ) {
                 Icon(
                     imageVector = Icons.Default.Refresh,
-                    contentDescription = "Yenile",
+                    contentDescription = "Atualizar",
                     tint = MaterialTheme.colorScheme.onTertiaryContainer,
                     modifier = Modifier
                         .size(24.dp)

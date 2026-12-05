@@ -328,11 +328,20 @@ fun SportsScreen(
                     )
                 }
                 item {
+                    val orderedEvents = remember(uiState.filteredEvents, uiState.followedTeams) {
+                        if (uiState.followedTeams.isEmpty()) {
+                            uiState.filteredEvents.take(40)
+                        } else {
+                            uiState.filteredEvents.sortedByDescending { ev ->
+                                uiState.followedTeams.contains(ev.homeTeam) || uiState.followedTeams.contains(ev.awayTeam)
+                            }.take(40)
+                        }
+                    }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        items(uiState.filteredEvents.take(40), key = { it.id }) { event ->
+                        items(orderedEvents, key = { it.id }) { event ->
                             StadiumMatchCard(
                                 event = event,
                                 onWatch = {

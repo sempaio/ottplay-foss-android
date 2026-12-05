@@ -192,6 +192,53 @@ class PlayerActivity : ComponentActivity() {
     private var liveEosRetryCount: Int = 0
     private var lastLiveStartTimeMs: Long = 0L
     private var abrDirectFallbackUrl: String? = null
+    private var showQualitySheet by mutableStateOf(false)
+    private var liveVariantsForSheet by mutableStateOf<List<com.hasanege.materialtv.utils.LiveChannelVariant>>(emptyList())
+    private var manualLiveQualityId by mutableStateOf<Int?>(null)
+
+    private fun openQualityPicker() {
+        if (!isLiveStream || liveStreamId == -1) return
+        com.hasanege.materialtv.utils.LiveChannelVariantRegistry.load(this)
+        liveVariantsForSheet = com.hasanege.materialtv.utils.LiveChannelVariantRegistry.getVariants(liveStreamId)
+        showQualitySheet = true
+    }
+
+    @Composable
+    private fun LiveQualitySheetHost() {
+        if (!showQualitySheet || !isLiveStream) return
+        com.hasanege.materialtv.ui.player.LiveQualitySheet(
+            variants = liveVariantsForSheet,
+            selectedVariantId = manualLiveQualityId,
+            currentResolutionLabel = playerEngine?.getVideoFormat(),
+            onSelectAuto = {
+                manualLiveQualityId = null
+                activeLiveVariantStreamId = -1
+                showQualitySheet = false
+                val baseUrl = if (com.hasanege.materialtv.network.SessionManager.loginType == com.hasanege.materialtv.network.SessionManager.LoginType.M3U) {
+                    com.hasanege.materialtv.data.M3uRepository.getStreamUrl(liveStreamId)
+                } else {
+                    com.hasanege.materialtv.network.SessionManager.buildStreamUrl("live", liveStreamId, "ts")
+                }
+                if (!baseUrl.isNullOrBlank()) {
+                    initializePlayer(baseUrl, 0L)
+                }
+            },
+            onSelectVariant = { variant ->
+                manualLiveQualityId = variant.streamId
+                activeLiveVariantStreamId = variant.streamId
+                showQualitySheet = false
+                val nextUrl = if (com.hasanege.materialtv.network.SessionManager.loginType == com.hasanege.materialtv.network.SessionManager.LoginType.M3U) {
+                    com.hasanege.materialtv.data.M3uRepository.getStreamUrl(variant.streamId)
+                } else {
+                    com.hasanege.materialtv.network.SessionManager.buildStreamUrl("live", variant.streamId, "ts")
+                }
+                if (!nextUrl.isNullOrBlank()) {
+                    initializePlayer(nextUrl, 0L)
+                }
+            },
+            onDismiss = { showQualitySheet = false }
+        )
+    }
     private var showCastSheet by mutableStateOf(false)
     private var castDevices by mutableStateOf<List<com.hasanege.materialtv.cast.DlnaDevice>>(emptyList())
     private var activeCastDevice by mutableStateOf<com.hasanege.materialtv.cast.DlnaDevice?>(null)
@@ -610,6 +657,7 @@ class PlayerActivity : ComponentActivity() {
                                 onEnterPip = { enterPipMode() },
                                 isCasting = activeCastDevice != null,
                                 onCastClick = { openCastPicker() },
+                                onQualityClick = if (liveStreamId != -1) ({ openQualityPicker() }) else null,
                                 onShowEpg = {
                                     if (liveStreamId != -1) {
                                         showEpgSheet = true
@@ -618,6 +666,7 @@ class PlayerActivity : ComponentActivity() {
                             )
                         }
                         CastSheetHost()
+                        LiveQualitySheetHost()
                         androidx.compose.material3.SnackbarHost(
                             hostState = snackbarHostState,
                             modifier = Modifier.align(Alignment.BottomCenter)
