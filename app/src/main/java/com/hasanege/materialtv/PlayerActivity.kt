@@ -115,6 +115,7 @@ import com.hasanege.materialtv.model.ContinueWatchingItem
 import com.hasanege.materialtv.model.Episode
 import com.hasanege.materialtv.model.VodItem
 import com.hasanege.materialtv.network.SessionManager
+import com.hasanege.materialtv.network.M81PlaybackResolver
 import com.hasanege.materialtv.ui.theme.MaterialTVTheme
 import com.hasanege.materialtv.utils.StringUtils
 import kotlinx.coroutines.delay
@@ -319,7 +320,7 @@ class PlayerActivity : ComponentActivity() {
             android.util.Log.d("PlayerActivity", "Playing live URL: [REDACTED]")
             if (liveUrl.isEmpty()) {
                 android.util.Log.e("PlayerActivity", "URL is empty!")
-                android.widget.Toast.makeText(this, "Stream URL not found", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(this, "Endereço do vídeo não encontrado.", android.widget.Toast.LENGTH_LONG).show()
                 finish()
                 return
             }
@@ -893,6 +894,26 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun initializePlayer(url: String, position: Long) {
+        lifecycleScope.launch {
+            try {
+                val authorizedUrl = M81PlaybackResolver.resolve(url)
+                initializeResolvedPlayer(authorizedUrl, position)
+            } catch (e: Exception) {
+                android.util.Log.e(
+                    "PlayerActivity",
+                    "Falha ao autorizar a reprodução: ${StringUtils.sanitizeUrl(e.message)}",
+                    e
+                )
+                android.widget.Toast.makeText(
+                    this@PlayerActivity,
+                    "Não foi possível autorizar a reprodução. Verifique sua sessão e tente novamente.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun initializeResolvedPlayer(url: String, position: Long) {
         currentUrl = url
 
         val prepareUrl = if (isDownloadedFile && !url.contains("://")) {
@@ -936,7 +957,7 @@ class PlayerActivity : ComponentActivity() {
             newEngine.initialize(this@PlayerActivity)
         } catch (t: Throwable) {
             android.util.Log.e("PlayerActivity", "Engine $targetEngineType initialization failed: ${t.message}", t)
-            android.widget.Toast.makeText(this@PlayerActivity, "$targetEngineType motoru bu cihazda desteklenmiyor, VLC motoruna geçiliyor.", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this@PlayerActivity, "O mecanismo $targetEngineType não é compatível com este aparelho. O VLC será usado.", android.widget.Toast.LENGTH_LONG).show()
             if (targetEngineType != EngineType.VLC) {
                 engineType = EngineType.VLC
                 initializePlayer(url, position)
@@ -962,11 +983,11 @@ class PlayerActivity : ComponentActivity() {
                              })
                              overridePendingTransition(0, 0)
                          } else {
-                              android.widget.Toast.makeText(this@PlayerActivity, "Playback error: ${StringUtils.sanitizeUrl(error.message)}", android.widget.Toast.LENGTH_LONG).show()
+                              android.widget.Toast.makeText(this@PlayerActivity, "Erro na reprodução: ${StringUtils.sanitizeUrl(error.message)}", android.widget.Toast.LENGTH_LONG).show()
                           }
                       }
                  } else {
-                      android.widget.Toast.makeText(this@PlayerActivity, "${engineType.name} playback error: ${StringUtils.sanitizeUrl(error.message)}", android.widget.Toast.LENGTH_LONG).show()
+                      android.widget.Toast.makeText(this@PlayerActivity, "Erro no mecanismo ${engineType.name}: ${StringUtils.sanitizeUrl(error.message)}", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
             
