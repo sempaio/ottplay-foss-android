@@ -74,17 +74,17 @@ class ExoPlayerEngine : PlayerEngine {
             .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        // Buffer balanceado para IPTV ao vivo e VOD: início rápido sem micro-travamentos
+        // Buffer fluido estilo Starlink/Media3: elimina engasgos em .ts e HLS ao vivo e VOD
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                4000,   // Min buffer 4s (evita engasgos em oscilações de rede)
-                25000,  // Max buffer 25s
-                1000,   // Buffer inicial 1s (rápido e estável)
-                2500    // Buffer após rebuffer 2.5s (evita travamentos repetidos)
+                5000,   // Min buffer 5s
+                50000,  // Max buffer 50s (mesma fluidez do Media3 padrão)
+                1500,   // Buffer inicial 1.5s
+                3000    // Buffer pós-rebuffer 3s
             )
             .setBackBuffer(
-                5000,  // Keep 5s back buffer
-                true   // Retain back buffer
+                10000,  // Keep 10s back buffer
+                true    // Retain back buffer
             )
             .setPrioritizeTimeOverSizeThresholds(true)
             .setTargetBufferBytes(-1)
@@ -283,14 +283,26 @@ class ExoPlayerEngine : PlayerEngine {
                 httpDataSourceFactory
             )
 
-            // Optimized media source factory for fast loading
-            val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context!!)
-                .setDataSourceFactory(dataSourceFactory)
-                .setLoadErrorHandlingPolicy(
-                    androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(4)
-                )
+            val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
+                .setTsExtractorFlags(androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
+                .setConstantBitrateSeekingEnabled(true)
 
-            val mediaItem = MediaItem.fromUri(url)
+            val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                dataSourceFactory,
+                extractorsFactory
+            ).setLoadErrorHandlingPolicy(
+                androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(4)
+            )
+
+            val cleanPath = url.substringBefore("?").lowercase()
+            val mediaItemBuilder = MediaItem.Builder().setUri(url)
+            when {
+                cleanPath.endsWith(".m3u8") || cleanPath.contains("/hls/") ->
+                    mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                cleanPath.endsWith(".mpd") ->
+                    mediaItemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
+            }
+            val mediaItem = mediaItemBuilder.build()
             val mediaSource = mediaSourceFactory.createMediaSource(mediaItem)
 
             val startPosMs = if (startPosition > 0) startPosition else androidx.media3.common.C.TIME_UNSET
