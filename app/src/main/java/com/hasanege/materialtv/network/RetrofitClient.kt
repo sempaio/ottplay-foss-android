@@ -79,9 +79,15 @@ object RetrofitClient {
     }
 
     fun getM81AuthApi(baseUrl: String = M81Panel.BASE_URL): M81AuthApi {
+        // O endpoint de reprodução precisa devolver o redirecionamento sem segui-lo,
+        // evitando enviar o token do painel ao servidor externo de mídia.
+        val noRedirectClient = safeOkHttpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
         return Retrofit.Builder()
             .baseUrl(baseUrl)
-            .client(safeOkHttpClient)
+            .client(noRedirectClient)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(M81AuthApi::class.java)
