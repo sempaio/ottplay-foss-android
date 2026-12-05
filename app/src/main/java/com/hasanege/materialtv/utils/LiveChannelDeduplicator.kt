@@ -6,7 +6,7 @@ import java.text.Normalizer
 object LiveChannelDeduplicator {
 
     private val QUALITY_SUFFIX_REGEX = Regex(
-        """(?i)(?:\s*[\[(]?(?:4k|uhd|fhd|full\s*hd|hd|sd|h\.?265|hevc|h\.?264|alt|backup|bkp|leg|dub|60fps|hdr|¹|²|³|\d{1,2})[\])]?)+$"""
+        """(?i)(?:\s*[\[(]?(?:4k|uhd|fhd|full\s*hd|hd|sd|h\.?265|hevc|h\.?264|alt|backup|bkp|60fps|hdr|\*)[\])]?)+$"""
     )
 
     internal fun baseChannelKey(name: String?): String {
@@ -16,6 +16,7 @@ object LiveChannelDeduplicator {
             .replace("¹", " ")
             .replace("²", " ")
             .replace("³", " ")
+            .replace("*", " ")
             .lowercase()
             .replace(Regex("[|\\-–—:_]+"), " ")
             .replace(Regex("\\s+"), " ")

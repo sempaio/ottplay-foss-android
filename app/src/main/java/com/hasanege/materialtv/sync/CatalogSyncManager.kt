@@ -40,9 +40,23 @@ class CatalogSyncManager @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
 
     suspend fun syncIfNeeded(profileId: String, username: String, password: String, forceSync: Boolean = false) = withContext(Dispatchers.IO) {
-        // Garante remoção imediata de canais duplicados já gravados no banco local (Room),
-        // inclusive para a paginação de CategoryScreen ("Ver tudo").
-        deduplicateCachedLiveChannels(profileId)
+        // Garante que canais numerados (ex.: Premiere 1..8, ESPN 1..4) sejam restaurados
+        // se o cache anterior usou uma versão antiga da deduplicação.
+        val liveV2Sync = syncMetaDao.getSyncMeta(profileId, "content_LIVE_v2")
+        if (liveV2Sync == null) {
+            syncLiveStreams(profileId, username, password)
+            syncMetaDao.updateSyncMeta(
+                SyncMetaEntity(
+                    profileId = profileId,
+                    syncScope = "content_LIVE_v2",
+                    lastSyncAt = System.currentTimeMillis(),
+                    lastSyncStatus = "SUCCESS",
+                    itemCount = 0
+                )
+            )
+        } else {
+            deduplicateCachedLiveChannels(profileId)
+        }
 
         if (!forceSync) {
             val lastSync = syncMetaDao.getSyncMeta(profileId, "content_${ContentType.VOD.name}")

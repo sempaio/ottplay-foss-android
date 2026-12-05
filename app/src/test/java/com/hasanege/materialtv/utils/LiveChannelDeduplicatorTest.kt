@@ -30,6 +30,30 @@ class LiveChannelDeduplicatorTest {
     }
 
     @Test
+    fun deduplicate_preservesNumberedChannelsLikePremiereAndEspn() {
+        val raw = listOf(
+            ch(1, "PREMIERE CLUBES FHD", "sports"),
+            ch(2, "PREMIERE 2 FHD", "sports"),
+            ch(3, "PREMIERE 2 HD", "sports"),
+            ch(4, "PREMIERE 3 FHD", "sports"),
+            ch(5, "PREMIERE 4 FHD", "sports"),
+            ch(6, "PREMIERE 5 FHD", "sports"),
+            ch(7, "PREMIERE 6 FHD", "sports"),
+            ch(8, "PREMIERE 7 FHD", "sports"),
+            ch(9, "PREMIERE 8 FHD", "sports"),
+            ch(10, "ESPN 2 FHD", "sports"),
+            ch(11, "ESPN 3 FHD", "sports"),
+            ch(12, "ESPN 4 FHD", "sports")
+        )
+
+        val result = LiveChannelDeduplicator.deduplicate(raw)
+
+        // Premiere 2 FHD + Premiere 2 HD collapse to 1; all other numbered channels MUST remain!
+        assertEquals(11, result.size)
+        assertEquals(listOf(1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12), result.map { it.streamId })
+    }
+
+    @Test
     fun deduplicate_keepsDistinctChannelsAcrossDifferentCategories() {
         val raw = listOf(
             ch(10, "ESPN FHD", "sports"),

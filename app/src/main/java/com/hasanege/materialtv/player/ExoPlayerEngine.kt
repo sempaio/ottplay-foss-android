@@ -74,16 +74,16 @@ class ExoPlayerEngine : PlayerEngine {
             .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        // Optimized load control for stability and performance
+        // Buffer balanceado para IPTV ao vivo e VOD: início rápido sem micro-travamentos
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                500,    // Min buffer 500ms
-                15000,  // Max buffer 15s
-                200,    // Buffer for playback (Start after 200ms)
-                500     // Buffer for rebuffer
+                4000,   // Min buffer 4s (evita engasgos em oscilações de rede)
+                25000,  // Max buffer 25s
+                1000,   // Buffer inicial 1s (rápido e estável)
+                2500    // Buffer após rebuffer 2.5s (evita travamentos repetidos)
             )
             .setBackBuffer(
-                3000,  // Keep 3s back buffer
+                5000,  // Keep 5s back buffer
                 true   // Retain back buffer
             )
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -264,24 +264,17 @@ class ExoPlayerEngine : PlayerEngine {
         val isNetworkUrl = url.startsWith("http://") || url.startsWith("https://")
 
         if (isNetworkUrl) {
-            // Aggressive HTTP settings for FAST ZAPPING
             val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                .setUserAgent("STARLINK-IPTV-Android")
                 .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(5000)  // Reduced from 60s to 5s for fast zapping
-                .setReadTimeoutMs(8000)     // Reduced from 60s to 8s
+                .setConnectTimeoutMs(8000)
+                .setReadTimeoutMs(15000)
                 .setKeepPostFor302Redirects(true)
                 .setDefaultRequestProperties(
                     mapOf(
                         "Accept" to "*/*",
                         "Accept-Language" to "pt-BR,pt;q=0.9",
-                        "Accept-Encoding" to "gzip, deflate, br",
-                        "Connection" to "keep-alive",
-                        "Referer" to url.substringBefore("?").substringBeforeLast("/") + "/",
-                        "Origin" to url.substringBefore("://") + "://" + url.substringAfter("://").substringBefore("/"),
-                        "Sec-Fetch-Dest" to "video",
-                        "Sec-Fetch-Mode" to "cors",
-                        "Sec-Fetch-Site" to "cross-site"
+                        "Connection" to "keep-alive"
                     )
                 )
 
