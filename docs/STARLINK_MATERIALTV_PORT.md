@@ -82,8 +82,9 @@ Criar um aplicativo Android independente chamado **STARLINK IPTV**, usando o pro
 - **Importação concluída:** commit `b977bc30e61ed61074d5f06f288ca3b1b860be88` (`Import upstream MaterialTV source baseline`), executado por `github-actions[bot]`.
 - A árvore da branch agora contém a estrutura real do MaterialTV: `app/`, fontes Kotlin, recursos Android, Gradle Wrapper, arquivos de configuração e licença original.
 - A branch de trabalho permanece `feat/starlink-materialtv-android`; `main` não foi modificada.
-- Primeira compilação interrompida na configuração do Android SDK, antes de executar Gradle. O log apontou falha do pacote legado `tools` dentro de `android-actions/setup-android`.
-- Workflow corrigido para usar o SDK pré-instalado no runner Ubuntu 24.04 e instalar explicitamente platform-tools, Android 36 e Build Tools 36. Uma nova execução foi iniciada; ainda sem resultado final confirmado neste registro.
+- Primeira compilação interrompida na configuração do Android SDK; o workflow foi corrigido para usar o SDK pré-instalado no runner Ubuntu 24.04.
+- Segunda compilação chegou ao Gradle, mas falhou porque a etapa de importação repôs o caminho local `org.gradle.java.home` do computador do autor original. O arquivo foi limpo novamente e o workflow foi corrigido para remover esse caminho e os parâmetros de assinatura sempre que importar o upstream.
+- Nova execução do workflow sanitizado foi enfileirada; ainda sem resultado final confirmado neste registro.
 - **Ainda não há APK validado.** A importação da base está concluída, mas renomeação/identidade STARLINK, integração M81 e testes de reprodução ainda não foram implementados.
 - O repositório privado M81 continua sem acesso de leitura nesta conexão; será necessário habilitar a permissão do GitHub App ou fornecer os arquivos/contrato da API sem segredos.
 
