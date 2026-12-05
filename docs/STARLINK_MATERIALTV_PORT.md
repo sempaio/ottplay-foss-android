@@ -123,3 +123,18 @@ Criar um aplicativo Android independente chamado **STARLINK IPTV**, usando o pro
 - Versão inicial STARLINK: `0.1.0`, código de versão `1`.
 - O `namespace` Kotlin continua `com.hasanege.materialtv` temporariamente para preservar imports, componentes e a arquitetura herdada durante a adaptação. Isso não altera o nome exibido do app nem o identificador de instalação.
 - Uma nova compilação é necessária para validar o identificador separado antes de entregar o APK.
+
+
+## Build final de teste STARLINK IPTV 0.1.0 — 2026-12-05
+- GitHub Actions run: 47457588011 — resultado **success**.
+- Commit compilado: e0ff7c5e78aa9af217821393562fecf9a0426744.
+- Etapas concluídas: testes unitários, assembleDebug e publicação do artefato.
+- Artefato GitHub Actions: starlink-iptv-android-debug, ID 15906461387.
+- APK extraído para arquitetura ARM64: STARLINK-IPTV-0.1.0-arm64-v8a.apk (103.444.810 bytes).
+- SHA-256 do APK ARM64: 4c834d9a2f6ed972552e86425ddfc3cbdcea5bb22638183b3079b45bde9de0d2.
+- Identificador de instalação: com.sempaio.starlinkiptv; versão 0.1.0, código 1.
+- O pacote é de depuração para instalação e teste, não é uma versão assinada de distribuição comercial.
+- O artefato contém as bibliotecas nativas ARM64 dos mecanismos de reprodução.
+- Interface em Português (Brasil), identidade visual STARLINK e ícone/banner próprios incluídos na compilação final.
+- Limitação: o login/sessão M81 usa os endpoints existentes do painel, mas o redirecionamento de reprodução com validação de sessão está no PR #66, ainda em rascunho. Até que seja aprovado, mesclado e implantado, a reprodução protegida por sessão no painel de produção não estará ativa. Não fazer fallback para URLs Xtream legadas, pois isso contornaria o limite por aparelho.
+- Painel M81: PR #66 em feat/android-session-auth, draft / not merged / not deployed. As branches main permanecem sem as alterações desta etapa.
