@@ -189,6 +189,8 @@ class PlayerActivity : ComponentActivity() {
     private var hasTriedVlcToExoFallback: Boolean = false
     private var activeLiveVariantStreamId: Int = -1
     private var liveStallWatchdogJob: kotlinx.coroutines.Job? = null
+    private var liveEosRetryCount: Int = 0
+    private var lastLiveStartTimeMs: Long = 0L
 
     private fun tryNextLiveVariant(reason: String): Boolean {
         if (liveStreamId == -1) return false
@@ -197,6 +199,7 @@ class PlayerActivity : ComponentActivity() {
         val next = com.hasanege.materialtv.utils.LiveChannelVariantRegistry.nextFallbackVariant(liveStreamId, currentId)
             ?: return false
         activeLiveVariantStreamId = next.streamId
+        liveEosRetryCount = 0
         liveStallWatchdogJob?.cancel()
         android.util.Log.w("PlayerActivity", "Failover automático de canal ao vivo: $currentId -> ${next.streamId} (${next.name})")
         android.widget.Toast.makeText(
@@ -213,13 +216,35 @@ class PlayerActivity : ComponentActivity() {
         return true
     }
 
+    private fun handleLiveStreamEnded() {
+        if (!isLiveStream || isFinishing || isDestroyed) return
+        val elapsedMs = System.currentTimeMillis() - lastLiveStartTimeMs
+        if (elapsedMs > 25_000L) {
+            liveEosRetryCount = 0
+        }
+        liveEosRetryCount++
+        val activeUrl = currentUrl
+        if (liveEosRetryCount <= 1 && !activeUrl.isNullOrBlank()) {
+            android.util.Log.w("PlayerActivity", "Stream ao vivo encerrou (EOS após ${elapsedMs}ms); reconectando imediatamente.")
+            initializeResolvedPlayer(activeUrl, 0L)
+        } else if (!tryNextLiveVariant("Sinal instável")) {
+            if (!activeUrl.isNullOrBlank()) {
+                android.util.Log.w("PlayerActivity", "Sem outra variante; reconectando stream ao vivo atual.")
+                liveEosRetryCount = 0
+                initializeResolvedPlayer(activeUrl, 0L)
+            }
+        }
+    }
+
     private fun scheduleLiveStallWatchdog() {
         if (liveStreamId == -1) return
         liveStallWatchdogJob?.cancel()
         liveStallWatchdogJob = lifecycleScope.launch {
             kotlinx.coroutines.delay(9000L)
             val playing = playerEngine?.isPlaying() == true
+            val buffering = playerEngine?.isBuffering() == true
             if (!playing && !isFinishing && !isDestroyed) {
+                android.util.Log.w("PlayerActivity", "Watchdog live: parado por 9s (buffering=$buffering), tentando failover.")
                 tryNextLiveVariant("Conexão lenta")
             }
         }
@@ -305,7 +330,9 @@ class PlayerActivity : ComponentActivity() {
             when (playerPref) {
                 com.hasanege.materialtv.data.PlayerPreference.VLC -> EngineType.VLC
                 com.hasanege.materialtv.data.PlayerPreference.MPV -> EngineType.MPV
-                else -> EngineType.EXOPLAYER
+                com.hasanege.materialtv.data.PlayerPreference.EXOPLAYER -> EngineType.EXOPLAYER
+                // HYBRID: ExoPlayer/Media3 (HLS renovável para TV ao vivo + VOD fluido) com fallback automático para LibVLC.
+                com.hasanege.materialtv.data.PlayerPreference.HYBRID -> EngineType.EXOPLAYER
             }
         }
         statsForNerds = settingsRepository.statsForNerds.value
@@ -976,9 +1003,13 @@ class PlayerActivity : ComponentActivity() {
 
         val existingEngine = playerEngine
         if (existingEngine != null && targetEngineType == engineType) {
-            android.util.Log.d("PlayerActivity", "Reusing existing $engineType engine for seamless episode switch: ${StringUtils.sanitizeUrl(prepareUrl)}")
+            android.util.Log.d("PlayerActivity", "Reusing existing $engineType engine for seamless switch: ${StringUtils.sanitizeUrl(prepareUrl)}")
+            lastLiveStartTimeMs = System.currentTimeMillis()
             existingEngine.prepare(prepareUrl, position)
             existingEngine.play()
+            if (liveStreamId != -1) {
+                scheduleLiveStallWatchdog()
+            }
             setPipAutoEnterEnabled(true)
             fetchSkipDbSegments()
             startWatchSession()
@@ -1011,6 +1042,14 @@ class PlayerActivity : ComponentActivity() {
         newEngine.apply {
             setSubtitleSize("Normal")
             setOnErrorCallback { error ->
+                 // Se /live-hls/*.m3u8 falhar (ex.: servidor Xtream genérico sem rota live-hls), tenta .ts antes do failover
+                 val failingUrl = currentUrl
+                 if (isLiveStream && failingUrl != null && failingUrl.contains("/live-hls/")) {
+                     val tsFallback = failingUrl.replace("/live-hls/", "/live/").replace(".m3u8", ".ts")
+                     android.util.Log.w("PlayerActivity", "live-hls falhou (${error.message}); tentando fallback .ts.")
+                     initializeResolvedPlayer(tsFallback, 0L)
+                     return@setOnErrorCallback
+                 }
                  if (liveStreamId != -1 && tryNextLiveVariant("Canal instável")) {
                      return@setOnErrorCallback
                  }
@@ -1065,12 +1104,15 @@ class PlayerActivity : ComponentActivity() {
             
             setOnPlaybackEndedCallback {
                 lifecycleScope.launch {
-                    if (currentSeriesEpisode != null) {
+                    if (isLiveStream) {
+                        handleLiveStreamEnded()
+                    } else if (currentSeriesEpisode != null) {
                         playNextEpisode()
                     }
                 }
             }
             
+            lastLiveStartTimeMs = System.currentTimeMillis()
             play()
             if (liveStreamId != -1) {
                 scheduleLiveStallWatchdog()

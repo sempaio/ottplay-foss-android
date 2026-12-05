@@ -23,7 +23,7 @@ class M81PlaybackResolverTest {
         SessionManager.username = "u1"
         SessionManager.password = "p1"
         val url = SessionManager.buildStreamUrl("live", 2002150103, "ts")
-        assertEquals("https://panel.taila5c5c2.ts.net/live/u1/p1/2002150103.ts", url)
+        assertEquals("https://panel.taila5c5c2.ts.net/live-hls/u1/p1/2002150103.m3u8", url)
         SessionManager.clear()
     }
 

@@ -27,10 +27,16 @@ class LibVlcEngine : PlayerEngine {
         this.context = context
         
         try {
-            // Standard VLC arguments for IPTV stability
+            // Argumentos LibVLC afinados para IPTV ao vivo (mesmo motor do Starlink IPTV)
             val args = ArrayList<String>().apply {
-                add("--network-caching=1000")
+                add("--network-caching=2500")
+                add("--live-caching=2500")
                 add("--http-reconnect")
+                add("--clock-jitter=0")
+                add("--clock-synchro=0")
+                add("--drop-late-frames")
+                add("--skip-frames")
+                add("--avcodec-fast")
                 add("--no-stats")
                 add("--no-osd")
                 add("--no-video-title-show")
@@ -97,7 +103,8 @@ class LibVlcEngine : PlayerEngine {
                                     }, 600L)
                                 }
                             }
-                            if (event.type == MediaPlayer.Event.Playing) {
+                            if (event.type == MediaPlayer.Event.Playing || event.type == MediaPlayer.Event.TimeChanged) {
+                                isBuffering = false
                                 playbackStateCallback?.invoke(true)
                             }
                         }
@@ -239,10 +246,14 @@ class LibVlcEngine : PlayerEngine {
                     setHWDecoderEnabled(true, false)
                     
                     if (isLocalFile) {
-                        addOption(":file-caching=300")
+                        addOption(":file-caching=500")
                     } else {
-                        addOption(":network-caching=1000")
-                        addOption(":http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36")
+                        addOption(":network-caching=2500")
+                        addOption(":live-caching=2500")
+                        addOption(":http-reconnect")
+                        addOption(":clock-jitter=0")
+                        addOption(":clock-synchro=0")
+                        addOption(":http-user-agent=VLC/3.0.18 LibVLC/3.0.18")
                         addOption(":sub-text-scale=$subtitleSizeScale")
                     }
                 }

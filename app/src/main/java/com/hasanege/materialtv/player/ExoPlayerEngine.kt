@@ -283,9 +283,13 @@ class ExoPlayerEngine : PlayerEngine {
                 httpDataSourceFactory
             )
 
-            val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory()
-                .setTsExtractorFlags(androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
-                .setConstantBitrateSeekingEnabled(true)
+            val cleanPath = url.substringBefore("?").lowercase()
+            val isLiveTs = cleanPath.endsWith(".ts")
+            val extractorsFactory = androidx.media3.extractor.DefaultExtractorsFactory().apply {
+                if (!isLiveTs) {
+                    setConstantBitrateSeekingEnabled(true)
+                }
+            }
 
             val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
                 dataSourceFactory,
@@ -294,7 +298,6 @@ class ExoPlayerEngine : PlayerEngine {
                 androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(4)
             )
 
-            val cleanPath = url.substringBefore("?").lowercase()
             val mediaItemBuilder = MediaItem.Builder().setUri(url)
             when {
                 cleanPath.endsWith(".m3u8") || cleanPath.contains("/hls/") ->

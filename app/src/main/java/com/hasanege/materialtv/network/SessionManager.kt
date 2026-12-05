@@ -68,7 +68,18 @@ object SessionManager {
         val base = (serverUrl ?: "").trimEnd('/')
         val user = username ?: ""
         val pass = password ?: ""
-        val cleanExt = extension.trimStart('.').ifBlank { if (kind == "live") "ts" else "mp4" }
+        val cleanExt = extension.trimStart('.').ifBlank { if (kind == "live") "m3u8" else "mp4" }
+        if (kind == "live") {
+            // O painel M81 expõe /live-hls/{u}/{p}/{id}.m3u8 com manifest HLS renovável e fallback FHD->HD->SD,
+            // evitando quedas/EOS de sockets .ts contínuos. Quando autenticado via sessão Bearer M81,
+            // mantém /live/.../id.m3u8 para resolução via M81PlaybackResolver.
+            val useLiveHls = appSessionToken.isNullOrBlank() && cleanExt.equals("ts", ignoreCase = true)
+            if (useLiveHls) {
+                return "$base/live-hls/$user/$pass/$id.m3u8"
+            }
+            val liveExt = if (cleanExt.equals("ts", ignoreCase = true)) "m3u8" else cleanExt
+            return "$base/live/$user/$pass/$id.$liveExt"
+        }
         return "$base/$kind/$user/$pass/$id.$cleanExt"
     }
 
