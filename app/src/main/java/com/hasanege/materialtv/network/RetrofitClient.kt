@@ -44,7 +44,7 @@ object RetrofitClient {
                     "STARLINK-IPTV-Android"
                 )
             }
-            builder.header("x-requested-with", "com.starlink.iptv.android")
+            builder.header("x-requested-with", "com.sempaio.starlinkiptv")
             chain.proceed(builder.build())
         }
 
