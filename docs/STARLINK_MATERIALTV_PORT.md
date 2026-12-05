@@ -89,3 +89,16 @@ Criar um aplicativo Android independente chamado **STARLINK IPTV**, usando o pro
 - O repositório privado M81 continua sem acesso de leitura nesta conexão; será necessário habilitar a permissão do GitHub App ou fornecer os arquivos/contrato da API sem segredos.
 
 - Segurança: foram removidos de `gradle.properties` os valores de assinatura que estavam versionados, além do caminho local de Java específico do computador do autor original. Como esses valores já existiram em commits do histórico, devem ser considerados expostos e substituídos pelo titular; não reutilizar as credenciais antigas. A compilação debug não deve depender de assinatura release.
+
+
+## Atualização de identidade e idioma STARLINK — 2026-12-05
+- A primeira compilação da base original MaterialTV concluiu com sucesso no GitHub Actions (execução `47454576935`) e publicou o artefato `materialtv-android-baseline-debug`.
+- A identidade inicial STARLINK foi aplicada à paleta Compose: azul-marinho/preto, ciano, azul secundário e magenta.
+- O tema escuro é agora o padrão. A opção de tema claro continua disponível nas configurações.
+- O nome de exibição e o prefixo dos APKs foram alterados para STARLINK IPTV.
+- A interface foi fixada em Português (Brasil): o idioma salvo por versões anteriores não altera mais a localidade; o seletor de idioma da interface foi retirado; os recursos de idioma estrangeiro foram removidos e os textos em português foram promovidos para os recursos padrão.
+- A lista de idiomas de legendas permanece separada: ela permite pesquisar legendas em outros idiomas e não altera o idioma da interface.
+- Foram acrescentados três testes unitários de regressão para validar o idioma fixo `pt-BR`.
+- Foi criado o fluxo `.github/workflows/build-starlink-android.yml` para executar testes e gerar o APK STARLINK sem reimportar o código upstream.
+- O identificador Android interno ainda está temporariamente herdado da base. A mudança será feita depois da revisão de compatibilidade.
+- A integração com o painel M81, os testes em aparelho e a validação de reprodução continuam pendentes.

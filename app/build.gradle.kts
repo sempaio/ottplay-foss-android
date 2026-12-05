@@ -70,9 +70,9 @@ android {
             val abi = output.getFilter(com.android.build.OutputFile.ABI)
             val vName = variant.versionName
             output.outputFileName = if (abi != null) {
-                "MaterialTV-${vName}-${abi}.apk"
+                "STARLINK-IPTV-${vName}-${abi}.apk"
             } else {
-                "MaterialTV-${vName}-universal.apk"
+                "STARLINK-IPTV-${vName}-universal.apk"
             }
         }
     }
