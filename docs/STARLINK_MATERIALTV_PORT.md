@@ -102,3 +102,16 @@ Criar um aplicativo Android independente chamado **STARLINK IPTV**, usando o pro
 - Foi criado o fluxo `.github/workflows/build-starlink-android.yml` para executar testes e gerar o APK STARLINK sem reimportar o código upstream.
 - O identificador Android interno ainda está temporariamente herdado da base. A mudança será feita depois da revisão de compatibilidade.
 - A integração com o painel M81, os testes em aparelho e a validação de reprodução continuam pendentes.
+
+
+## Atualização — login M81 e reprodução protegida (2026-12-05)
+- O login Android STARLINK usa a API real do painel M81: credenciais de cliente e identificador persistente da instalação.
+- A sessão de acesso é guardada com o mecanismo de armazenamento protegido já existente e validada ao reabrir o aplicativo. Sessão inválida retorna à tela de login.
+- As chamadas Android para o catálogo Xtream passam a enviar token e identificador do aparelho somente ao host configurado do painel.
+- O cliente HTTP foi alterado para validação TLS padrão do Android/OkHttp; a antiga configuração que aceitava qualquer certificado foi retirada.
+- A rota de reprodução do painel valida token e aparelho, depois devolve redirecionamento temporário para o endereço do fluxo. O Android não encaminha o token à origem externa do vídeo.
+- A rota STARLINK foi colocada antes da rota legada do Xtream para evitar que o roteamento antigo a capture.
+- Testes M81 em execução GitHub Actions `47457109318`: **37 aprovados**, cobrindo autenticação, catálogo Xtream, sessão vinculada ao dispositivo, sessão revogada e rota de reprodução. Testes de substituição de origem também passaram na execução `47457114909`.
+- As alterações do painel estão no PR em rascunho `#66` (`feat/android-session-auth`). Ainda não houve merge em `main`, implantação ou alteração em produção.
+- O APK Android STARLINK ainda aguarda conclusão da compilação com a integração M81. A execução de build usada para validar a atualização do cliente seguro está em curso; não há APK final confirmado neste registro.
+- Permanece pendente validar login, EPG, capas, sinopses, troca de canais e reprodução longa em aparelho Android real, depois que o painel receber o PR aprovado e implantado.
