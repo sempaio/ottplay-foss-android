@@ -38,6 +38,8 @@ class SportsRepository @Inject constructor() {
         SportsLeagueConfig(SportCategory.SOCCER, "soccer/ger.1", "Bundesliga"),
         SportsLeagueConfig(SportCategory.SOCCER, "soccer/fra.1", "Ligue 1"),
         SportsLeagueConfig(SportCategory.BASKETBALL, "basketball/nba", "NBA"),
+        SportsLeagueConfig(SportCategory.BASKETBALL, "basketball/mens-college-basketball", "NCAA Basquete"),
+        SportsLeagueConfig(SportCategory.BASKETBALL, "basketball/wnba", "WNBA"),
         SportsLeagueConfig(SportCategory.NFL, "football/nfl", "NFL"),
         SportsLeagueConfig(SportCategory.MMA, "mma/ufc", "UFC"),
         SportsLeagueConfig(SportCategory.MOTORSPORT, "racing/f1", "Fórmula 1")
