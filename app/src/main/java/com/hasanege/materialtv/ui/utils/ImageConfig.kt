@@ -26,6 +26,7 @@ object ImageConfig {
     
     private fun createImageLoader(context: Context): ImageLoader {
         return ImageLoader.Builder(context)
+            .okHttpClient { com.hasanege.materialtv.network.RetrofitClient.safeOkHttpClient }
             // Memory cache configuration - aggressive caching for smooth scrolling
             .memoryCache {
                 MemoryCache.Builder(context)

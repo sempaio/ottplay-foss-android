@@ -24,10 +24,26 @@ class DetailViewModel @Inject constructor(
     private val repository: XtreamRepository,
     private val settingsRepository: com.hasanege.materialtv.data.SettingsRepository,
     private val tmdbDao: com.hasanege.materialtv.data.dao.TmdbDao,
-    private val tmdbApiService: com.hasanege.materialtv.network.tmdb.TmdbApiService
+    private val tmdbApiService: com.hasanege.materialtv.network.tmdb.TmdbApiService,
+    private val contentDao: com.hasanege.materialtv.data.dao.ContentDao
 ) : ViewModel() {
     var movie by mutableStateOf<UiState<MovieDetailData>>(UiState.Loading)
     var series by mutableStateOf<UiState<SeriesDetailData>>(UiState.Loading)
+
+    private suspend fun backfillPosterInCatalog(
+        streamId: Int,
+        type: com.hasanege.materialtv.data.entities.ContentType,
+        posterUrl: String?
+    ) {
+        val cleanPoster = posterUrl?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: return
+        val profileId = com.hasanege.materialtv.network.SessionManager.username ?: return
+        runCatching {
+            val existing = contentDao.getContent(streamId.toString(), type, profileId)
+            if (existing != null && existing.posterUrl != cleanPoster) {
+                contentDao.updatePosterUrl(streamId.toString(), type, profileId, cleanPoster)
+            }
+        }
+    }
 
     fun loadMovieDetails(username: String, password: String, streamId: Int, initialName: String? = null) {
         viewModelScope.launch {
@@ -37,6 +53,11 @@ class DetailViewModel @Inject constructor(
                 val foundMovie = repository.getVodDetails(username, password, streamId)
                 if (foundMovie != null) {
                     movie = UiState.Success(MovieDetailData(foundMovie))
+                    backfillPosterInCatalog(
+                        streamId,
+                        com.hasanege.materialtv.data.entities.ContentType.VOD,
+                        foundMovie.info?.movieImage
+                    )
                     
                     // TMDB Fetch
                     val tmdbKey = settingsRepository.tmdbApiKey.firstOrNull()
@@ -62,6 +83,10 @@ class DetailViewModel @Inject constructor(
                             }
                             android.util.Log.d("TMDB_LOG", "Loaded TMDB data from local DB for '$streamId': ${currentTmdb.title}, IMDb: ${currentTmdb.imdbId}")
                             movie = UiState.Success(MovieDetailData(foundMovie, currentTmdb))
+                            currentTmdb.posterPath?.takeIf { it.isNotBlank() }?.let { p ->
+                                val full = if (p.startsWith("http")) p else "https://image.tmdb.org/t/p/w500$p"
+                                backfillPosterInCatalog(streamId, com.hasanege.materialtv.data.entities.ContentType.VOD, full)
+                            }
                         } else {
                             var bestMatch: com.hasanege.materialtv.model.tmdb.TmdbMovieResult? = null
                             val imdbId = foundMovie.info?.imdbID?.takeIf { it != "N/A" && it.isNotBlank() }

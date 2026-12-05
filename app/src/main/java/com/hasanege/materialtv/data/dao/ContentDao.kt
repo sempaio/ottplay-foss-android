@@ -35,4 +35,7 @@ interface ContentDao {
     
     @Query("SELECT * FROM contents WHERE streamId = :streamId AND type = :type AND profileId = :profileId")
     suspend fun getContent(streamId: String, type: ContentType, profileId: String): ContentEntity?
+
+    @Query("UPDATE contents SET posterUrl = :posterUrl WHERE streamId = :streamId AND type = :type AND profileId = :profileId")
+    suspend fun updatePosterUrl(streamId: String, type: ContentType, profileId: String, posterUrl: String)
 }
