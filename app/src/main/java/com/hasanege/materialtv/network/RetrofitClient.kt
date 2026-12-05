@@ -1,18 +1,12 @@
 package com.hasanege.materialtv.network
 
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import com.hasanege.materialtv.utils.StringUtils
 import kotlinx.serialization.json.Json
-import okhttp3.Cache
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
-import java.io.File
-import java.security.cert.CertificateException
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
-import com.hasanege.materialtv.MainApplication
 
 object RetrofitClient {
     private val json = Json {
@@ -20,112 +14,103 @@ object RetrofitClient {
         isLenient = true
     }
 
-    val unsafeOkHttpClient: OkHttpClient by lazy {
-        try {
-            // Create a trust manager that does not validate certificate chains
-            val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
-                @Throws(CertificateException::class)
-                override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {}
+    // Usa o TLS padrão do Android/OkHttp: certificados e hostname são sempre verificados.
+    // A antiga configuração aceitava qualquer certificado e hostname, expondo as credenciais.
+    val safeOkHttpClient: OkHttpClient by lazy {
+        val sessionHeadersInterceptor = Interceptor { chain ->
+            val request = chain.request()
+            val configuredHost = SessionManager.serverUrl
+                ?.let { runCatching { java.net.URI(it).host }.getOrNull() }
+            val isConfiguredServer = !configuredHost.isNullOrBlank() &&
+                request.url.host.equals(configuredHost, ignoreCase = true)
+            val token = SessionManager.appSessionToken
+            val deviceId = SessionManager.appDeviceId
 
-                @Throws(CertificateException::class)
-                override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {}
-
-                override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> {
-                    return arrayOf()
-                }
-            })
-
-            // Install the all-trusting trust manager
-            val sslContext = SSLContext.getInstance("SSL")
-            sslContext.init(null, trustAllCerts, java.security.SecureRandom())
-
-            // Create an ssl socket factory with our all-trusting manager
-            val sslSocketFactory = sslContext.socketFactory
-
-            val headersInterceptor = Interceptor { chain ->
-                val originalRequest = chain.request()
-                val requestBuilder = originalRequest.newBuilder()
-                if (originalRequest.header("User-Agent") == null) {
-                    requestBuilder.header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36")
-                }
-                requestBuilder.header("x-requested-with", "com.hasanege.materialtv")
-                chain.proceed(requestBuilder.build())
+            val builder = request.newBuilder()
+            if (isConfiguredServer && !token.isNullOrBlank() && !deviceId.isNullOrBlank()) {
+                builder.header("Authorization", "Bearer $token")
+                builder.header("X-Device-ID", deviceId)
+                builder.header("X-Starlink-App", "android")
             }
-
-            val cacheInterceptor = Interceptor { chain ->
-                var request = chain.request()
-                // Fetch from cache for up to 24 hours if network fails, or always check for updates
-                // For a faster experience, we'll force cache usage for categories/vod if recent
-                request = request.newBuilder()
-                    .header("Cache-Control", "public, max-age=60") // Cache for 60 seconds by default
-                    .build()
-                chain.proceed(request)
-            }
-
-            // Setup cache: 50 MB
-            val cacheSize = (50 * 1024 * 1024).toLong()
-            val cache = Cache(File(MainApplication.instance.cacheDir, "http_cache"), cacheSize)
-
-            val loggingInterceptor = Interceptor { chain ->
-                val request = chain.request()
-                val sanitizedUrl = com.hasanege.materialtv.utils.StringUtils.sanitizeUrl(request.url.toString())
-                android.util.Log.d("RetrofitClient", "Request: ${request.method} $sanitizedUrl")
-                val response = try {
-                    chain.proceed(request)
-                } catch (e: Exception) {
-                    android.util.Log.e("RetrofitClient", "Request failed: $sanitizedUrl | Error: ${e.javaClass.simpleName}")
-                    throw e
-                }
-                android.util.Log.d("RetrofitClient", "Response: ${response.code} for $sanitizedUrl")
-                response
-            }
-
-            OkHttpClient.Builder()
-                .cache(cache)
-                .addInterceptor(loggingInterceptor)
-                .addInterceptor(headersInterceptor)
-                .addNetworkInterceptor(cacheInterceptor)
-                .sslSocketFactory(sslSocketFactory, trustAllCerts[0] as X509TrustManager)
-                .hostnameVerifier { _, _ -> true }
-                .build()
-        } catch (e: Exception) {
-            throw RuntimeException(e)
+            chain.proceed(builder.build())
         }
+
+        val headersInterceptor = Interceptor { chain ->
+            val request = chain.request()
+            val builder = request.newBuilder()
+            if (request.header("User-Agent") == null) {
+                builder.header(
+                    "User-Agent",
+                    "STARLINK-IPTV-Android"
+                )
+            }
+            builder.header("x-requested-with", "com.starlink.iptv.android")
+            chain.proceed(builder.build())
+        }
+
+        val loggingInterceptor = Interceptor { chain ->
+            val request = chain.request()
+            val safeUrl = StringUtils.sanitizeUrl(request.url.toString())
+            android.util.Log.d("RetrofitClient", "Request: ${request.method} $safeUrl")
+            val response = try {
+                chain.proceed(request)
+            } catch (e: Exception) {
+                android.util.Log.e("RetrofitClient", "Request failed: $safeUrl | ${e.javaClass.simpleName}")
+                throw e
+            }
+            android.util.Log.d("RetrofitClient", "Response: ${response.code} for $safeUrl")
+            response
+        }
+
+        OkHttpClient.Builder()
+            .addInterceptor(loggingInterceptor)
+            .addInterceptor(headersInterceptor)
+            .addInterceptor(sessionHeadersInterceptor)
+            .build()
     }
 
     fun getClient(baseUrl: String): XtreamApiService {
-        val retrofit = Retrofit.Builder()
+        return Retrofit.Builder()
             .baseUrl(baseUrl)
-            .client(unsafeOkHttpClient)
+            .client(safeOkHttpClient)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
-        return retrofit.create(XtreamApiService::class.java)
+            .create(XtreamApiService::class.java)
     }
-    fun getTmdbClient(): com.hasanege.materialtv.network.tmdb.TmdbApiService {
-        val retrofit = Retrofit.Builder()
-            .baseUrl("https://api.themoviedb.org/3/")
-            .client(unsafeOkHttpClient)
+
+    fun getM81AuthApi(baseUrl: String = M81Panel.BASE_URL): M81AuthApi {
+        return Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .client(safeOkHttpClient)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
-        return retrofit.create(com.hasanege.materialtv.network.tmdb.TmdbApiService::class.java)
+            .create(M81AuthApi::class.java)
+    }
+
+    fun getTmdbClient(): com.hasanege.materialtv.network.tmdb.TmdbApiService {
+        return Retrofit.Builder()
+            .baseUrl("https://api.themoviedb.org/3/")
+            .client(safeOkHttpClient)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(com.hasanege.materialtv.network.tmdb.TmdbApiService::class.java)
     }
 
     fun getSkipDbClient(): com.hasanege.materialtv.network.skipdb.SkipDbApiService {
-        val retrofit = Retrofit.Builder()
+        return Retrofit.Builder()
             .baseUrl("https://api.skipdb.tv/")
-            .client(unsafeOkHttpClient)
+            .client(safeOkHttpClient)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
-        return retrofit.create(com.hasanege.materialtv.network.skipdb.SkipDbApiService::class.java)
+            .create(com.hasanege.materialtv.network.skipdb.SkipDbApiService::class.java)
     }
 
     fun getOpenSubtitlesClient(): com.hasanege.materialtv.network.opensubtitles.OpenSubtitlesApiService {
-        val retrofit = Retrofit.Builder()
+        return Retrofit.Builder()
             .baseUrl("https://api.opensubtitles.com/")
-            .client(unsafeOkHttpClient)
+            .client(safeOkHttpClient)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
-        return retrofit.create(com.hasanege.materialtv.network.opensubtitles.OpenSubtitlesApiService::class.java)
+            .create(com.hasanege.materialtv.network.opensubtitles.OpenSubtitlesApiService::class.java)
     }
 }
-

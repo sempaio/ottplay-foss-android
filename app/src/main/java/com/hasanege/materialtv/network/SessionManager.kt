@@ -21,8 +21,16 @@ object SessionManager {
 
     private var apiService: XtreamApiService? = null
 
+    // Token temporário do painel M81, vinculado a esta instalação.
+    var appSessionToken: String? = null
+        private set
+    var appDeviceId: String? = null
+        private set
+
     fun initialize(baseUrl: String, user: String, pass: String) {
         loginType = LoginType.XTREAM
+        appSessionToken = null
+        appDeviceId = null
         val correctedBaseUrl = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
         serverUrl = correctedBaseUrl
         username = user
@@ -30,8 +38,16 @@ object SessionManager {
         apiService = RetrofitClient.getClient(correctedBaseUrl)
     }
 
+    fun initializeM81(baseUrl: String, user: String, pass: String, token: String, deviceId: String) {
+        initialize(baseUrl, user, pass)
+        appSessionToken = token
+        appDeviceId = deviceId
+    }
+
     fun initializeM3u(url: String) {
         loginType = LoginType.M3U
+        appSessionToken = null
+        appDeviceId = null
         m3uUrl = url
         // No API service needed for M3U
     }
@@ -55,6 +71,8 @@ object SessionManager {
         password = null
         userInfo = null
         apiService = null
+        appSessionToken = null
+        appDeviceId = null
         m3uUrl = null
     }
 }

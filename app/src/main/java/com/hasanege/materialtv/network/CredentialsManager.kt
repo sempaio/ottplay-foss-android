@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.util.UUID
 
 @Singleton
 class CredentialsManager @Inject constructor(@ApplicationContext context: Context) {
@@ -29,6 +30,7 @@ class CredentialsManager @Inject constructor(@ApplicationContext context: Contex
             putString(KEY_USERNAME, username)
             putString(KEY_PASSWORD, password)
             remove(KEY_M3U_URL) // Clear M3U URL when saving Xtream credentials
+            remove(KEY_APP_SESSION_TOKEN)
             apply()
         }
     }
@@ -39,6 +41,7 @@ class CredentialsManager @Inject constructor(@ApplicationContext context: Contex
             remove(KEY_SERVER_URL) // Clear Xtream credentials when saving M3U
             remove(KEY_USERNAME)
             remove(KEY_PASSWORD)
+            remove(KEY_APP_SESSION_TOKEN)
             apply()
         }
     }
@@ -59,9 +62,35 @@ class CredentialsManager @Inject constructor(@ApplicationContext context: Contex
         return sharedPreferences.getString(KEY_M3U_URL, null)
     }
 
+    fun saveAppSession(token: String, deviceId: String) {
+        with(sharedPreferences.edit()) {
+            putString(KEY_APP_SESSION_TOKEN, token)
+            putString(KEY_DEVICE_ID, deviceId)
+            apply()
+        }
+    }
+
+    fun getAppSessionToken(): String? = sharedPreferences.getString(KEY_APP_SESSION_TOKEN, null)
+
+    fun clearAppSession() {
+        sharedPreferences.edit().remove(KEY_APP_SESSION_TOKEN).apply()
+    }
+
+    fun getOrCreateDeviceId(): String {
+        val existing = sharedPreferences.getString(KEY_DEVICE_ID, null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString()
+        sharedPreferences.edit().putString(KEY_DEVICE_ID, created).apply()
+        return created
+    }
+
     fun clearCredentials() {
         with(sharedPreferences.edit()) {
-            clear()
+            remove(KEY_SERVER_URL)
+            remove(KEY_USERNAME)
+            remove(KEY_PASSWORD)
+            remove(KEY_M3U_URL)
+            remove(KEY_APP_SESSION_TOKEN)
             apply()
         }
     }
@@ -72,5 +101,7 @@ class CredentialsManager @Inject constructor(@ApplicationContext context: Contex
         private const val KEY_USERNAME = "username"
         private const val KEY_PASSWORD = "password"
         private const val KEY_M3U_URL = "m3u_url"
+        private const val KEY_APP_SESSION_TOKEN = "app_session_token"
+        private const val KEY_DEVICE_ID = "app_device_id"
     }
 }
