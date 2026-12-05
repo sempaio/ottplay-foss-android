@@ -80,6 +80,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.lifecycleScope
 import com.hasanege.materialtv.data.M3uRepository
 import com.hasanege.materialtv.network.CredentialsManager
+import com.hasanege.materialtv.network.M81Panel
+import com.hasanege.materialtv.network.M81SessionRequest
+import com.hasanege.materialtv.network.RetrofitClient
 import com.hasanege.materialtv.network.SessionManager
 import com.hasanege.materialtv.ui.theme.MaterialTVTheme
 import com.hasanege.materialtv.R
@@ -93,6 +96,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedButton
 import android.app.PictureInPictureParams
 import android.util.Rational
+import retrofit2.HttpException
 
 val LocalPipMode = staticCompositionLocalOf { false }
 val LocalPipAction = staticCompositionLocalOf<((String) -> Unit)?> { null }
@@ -188,6 +192,31 @@ class MainActivity : AppCompatActivity() {
         }
         
         if (!serverUrl.isNullOrBlank() && !username.isNullOrBlank() && !password.isNullOrBlank()) {
+            val appSessionToken = credentialsManager.getAppSessionToken()
+            if (!appSessionToken.isNullOrBlank()) {
+                val deviceId = credentialsManager.getOrCreateDeviceId()
+                return try {
+                    val validation = RetrofitClient.getM81AuthApi().validate(
+                        M81SessionRequest(sessionToken = appSessionToken, deviceId = deviceId)
+                    )
+                    if (validation.authorized) {
+                        SessionManager.initializeM81(serverUrl, username, password, appSessionToken, deviceId)
+                        com.hasanege.materialtv.navigation.Screen.Main.route
+                    } else {
+                        credentialsManager.clearAppSession()
+                        com.hasanege.materialtv.navigation.Screen.Login.route
+                    }
+                } catch (e: HttpException) {
+                    credentialsManager.clearAppSession()
+                    com.hasanege.materialtv.navigation.Screen.Login.route
+                } catch (e: Exception) {
+                    // Em caso de falha de rede, mantém as credenciais para uma nova tentativa.
+                    com.hasanege.materialtv.navigation.Screen.Login.route
+                }
+            }
+            if (serverUrl.trimEnd('/').equals(M81Panel.BASE_URL.trimEnd('/'), ignoreCase = true)) {
+                return com.hasanege.materialtv.navigation.Screen.Login.route
+            }
             SessionManager.initialize(serverUrl, username, password)
             return com.hasanege.materialtv.navigation.Screen.Main.route
         }
@@ -330,15 +359,35 @@ fun LoginScreen(
                     Spacer(modifier = Modifier.height(24.dp))
 
                     // Tab Row with M3 styling
-                    SecondaryTabRow(selectedTabIndex = if (viewModel.isM3uLogin) 1 else 0) {
+                    SecondaryTabRow(
+                        selectedTabIndex = when {
+                            viewModel.isStarlinkLogin -> 0
+                            viewModel.isM3uLogin -> 2
+                            else -> 1
+                        }
+                    ) {
                         Tab(
-                            selected = !viewModel.isM3uLogin,
-                            onClick = { viewModel.isM3uLogin = false },
+                            selected = viewModel.isStarlinkLogin,
+                            onClick = {
+                                viewModel.isStarlinkLogin = true
+                                viewModel.isM3uLogin = false
+                            },
+                            text = { Text(stringResource(R.string.login_tab_starlink)) }
+                        )
+                        Tab(
+                            selected = !viewModel.isStarlinkLogin && !viewModel.isM3uLogin,
+                            onClick = {
+                                viewModel.isStarlinkLogin = false
+                                viewModel.isM3uLogin = false
+                            },
                             text = { Text(stringResource(R.string.login_tab_xtream)) }
                         )
                         Tab(
                             selected = viewModel.isM3uLogin,
-                            onClick = { viewModel.isM3uLogin = true },
+                            onClick = {
+                                viewModel.isStarlinkLogin = false
+                                viewModel.isM3uLogin = true
+                            },
                             text = { Text(stringResource(R.string.login_tab_m3u)) }
                         )
                     }
@@ -356,26 +405,30 @@ fun LoginScreen(
 
                     // Animated content switch
                     AnimatedContent(
-                        targetState = viewModel.isM3uLogin,
+                        targetState = when {
+                            viewModel.isStarlinkLogin -> "starlink"
+                            viewModel.isM3uLogin -> "m3u"
+                            else -> "xtream"
+                        },
                         transitionSpec = {
                             (fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + slideInHorizontally(
-                                initialOffsetX = { if (targetState) it else -it },
+                                initialOffsetX = { if (targetState == "m3u") it else -it },
                                 animationSpec = spring(
                                     dampingRatio = Spring.DampingRatioMediumBouncy,
                                     stiffness = Spring.StiffnessMediumLow
                                 )
                             )).togetherWith(
                                 fadeOut(animationSpec = tween(200)) + slideOutHorizontally(
-                                    targetOffsetX = { if (targetState) -it else it },
+                                    targetOffsetX = { if (targetState == "m3u") -it else it },
                                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
                                 )
                             )
                         },
                         label = "LoginTypeSwitch"
-                    ) { isM3u ->
+                    ) { loginType ->
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            if (isM3u) {
-                                OutlinedTextField(
+                            when (loginType) {
+                                "m3u" -> OutlinedTextField(
                                     value = viewModel.m3uUrl,
                                     onValueChange = { viewModel.m3uUrl = it },
                                     label = { Text(stringResource(R.string.login_m3u_url_label)) },
@@ -385,8 +438,13 @@ fun LoginScreen(
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                     keyboardActions = KeyboardActions(onDone = { performLogin() })
                                 )
-                            } else {
-                                XtreamLoginFields(
+                                "starlink" -> StarlinkLoginFields(
+                                    viewModel = viewModel,
+                                    usernameFocusRequester = usernameFocusRequester,
+                                    passwordFocusRequester = passwordFocusRequester,
+                                    onLogin = performLogin
+                                )
+                                else -> XtreamLoginFields(
                                     viewModel = viewModel,
                                     usernameFocusRequester = usernameFocusRequester,
                                     passwordFocusRequester = passwordFocusRequester,
@@ -467,6 +525,43 @@ fun LoginScreen(
             }
         }
     }
+}
+
+@Composable
+fun StarlinkLoginFields(
+    viewModel: MainViewModel,
+    usernameFocusRequester: FocusRequester,
+    passwordFocusRequester: FocusRequester,
+    onLogin: () -> Unit
+) {
+    Text(
+        text = stringResource(R.string.login_starlink_hint),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+    OutlinedTextField(
+        value = viewModel.username,
+        onValueChange = { viewModel.username = it },
+        label = { Text(stringResource(R.string.login_username_label)) },
+        modifier = Modifier.fillMaxWidth().focusRequester(usernameFocusRequester),
+        shape = com.hasanege.materialtv.ui.theme.ExpressiveShapes.Medium,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(onNext = { passwordFocusRequester.requestFocus() })
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+    OutlinedTextField(
+        value = viewModel.password,
+        onValueChange = { viewModel.password = it },
+        label = { Text(stringResource(R.string.login_password_label)) },
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth().focusRequester(passwordFocusRequester),
+        shape = com.hasanege.materialtv.ui.theme.ExpressiveShapes.Medium,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onLogin() })
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
