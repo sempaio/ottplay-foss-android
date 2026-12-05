@@ -1,6 +1,9 @@
 package com.hasanege.materialtv.sports
 
 import com.hasanege.materialtv.model.LiveStream
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 enum class SportCategory(val labelPt: String) {
     ALL("Todos"),
@@ -9,6 +12,13 @@ enum class SportCategory(val labelPt: String) {
     NFL("NFL"),
     MMA("UFC / Lutas"),
     MOTORSPORT("Automobilismo")
+}
+
+enum class SportsDayFilter(val labelPt: String) {
+    YESTERDAY("Ontem"),
+    TODAY("Hoje"),
+    TOMORROW("Amanhã"),
+    UPCOMING("Próximos")
 }
 
 data class SportsLeagueConfig(
@@ -28,26 +38,50 @@ data class SportsEvent(
     val awayLogo: String? = null,
     val homeScore: String? = null,
     val awayScore: String? = null,
+    val homeRecord: String? = null,
+    val awayRecord: String? = null,
     val statusText: String = "",
     val isLive: Boolean = false,
     val isCompleted: Boolean = false,
     val startTimeIso: String? = null,
     val broadcasts: List<String> = emptyList(),
     val matchedChannels: List<LiveStream> = emptyList()
-)
+) {
+    fun localDateBr(): LocalDate? {
+        if (startTimeIso.isNullOrBlank()) return null
+        return runCatching {
+            Instant.parse(startTimeIso).atZone(ZoneId.of("America/Sao_Paulo")).toLocalDate()
+        }.getOrNull()
+    }
+}
 
 data class SportsUiState(
     val isLoading: Boolean = false,
     val selectedCategory: SportCategory = SportCategory.ALL,
+    val selectedDay: SportsDayFilter = SportsDayFilter.TODAY,
     val events: List<SportsEvent> = emptyList(),
     val sportsChannels: List<LiveStream> = emptyList(),
     val errorMessage: String? = null
 ) {
-    val filteredEvents: List<SportsEvent>
+    val categoryEvents: List<SportsEvent>
         get() = if (selectedCategory == SportCategory.ALL) {
             events
         } else {
             events.filter { it.sport == selectedCategory }
+        }
+
+    val filteredEvents: List<SportsEvent>
+        get() {
+            val today = LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+            return when (selectedDay) {
+                SportsDayFilter.YESTERDAY -> categoryEvents.filter { it.localDateBr() == today.minusDays(1) }
+                SportsDayFilter.TODAY -> categoryEvents.filter { it.isLive || it.localDateBr() == today }
+                SportsDayFilter.TOMORROW -> categoryEvents.filter { it.localDateBr() == today.plusDays(1) }
+                SportsDayFilter.UPCOMING -> categoryEvents.filter {
+                    val d = it.localDateBr()
+                    !it.isCompleted && (d == null || !d.isBefore(today))
+                }
+            }
         }
 
     val liveEvents: List<SportsEvent>

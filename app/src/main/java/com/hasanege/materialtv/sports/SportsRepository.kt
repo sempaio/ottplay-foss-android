@@ -74,8 +74,9 @@ class SportsRepository @Inject constructor() {
         val zone = java.time.ZoneId.of("America/Sao_Paulo")
         val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd")
         val today = java.time.LocalDate.now(zone)
-        val end = today.plusDays(2)
-        return "${today.format(fmt)}-${end.format(fmt)}"
+        val start = today.minusDays(1)
+        val end = today.plusDays(3)
+        return "${start.format(fmt)}-${end.format(fmt)}"
     }
 
     private fun fetchLeagueEvents(league: SportsLeagueConfig): List<SportsEvent> {
@@ -129,6 +130,8 @@ class SportsRepository @Inject constructor() {
             val awayLogo = awayObj?.get("team")?.jsonObject?.get("logo")?.jsonPrimitive?.contentOrNull
             val homeScore = homeObj?.get("score")?.jsonPrimitive?.contentOrNull
             val awayScore = awayObj?.get("score")?.jsonPrimitive?.contentOrNull
+            val homeRecord = (homeObj?.get("records") as? JsonArray)?.firstOrNull()?.jsonObject?.get("summary")?.jsonPrimitive?.contentOrNull
+            val awayRecord = (awayObj?.get("records") as? JsonArray)?.firstOrNull()?.jsonObject?.get("summary")?.jsonPrimitive?.contentOrNull
 
             val statusObj = obj["status"]?.jsonObject ?: competition?.get("status")?.jsonObject
             val statusType = statusObj?.get("type")?.jsonObject
@@ -160,6 +163,8 @@ class SportsRepository @Inject constructor() {
                 awayLogo = awayLogo,
                 homeScore = homeScore,
                 awayScore = awayScore,
+                homeRecord = homeRecord,
+                awayRecord = awayRecord,
                 statusText = shortDetail,
                 isLive = state == "in",
                 isCompleted = state == "post",

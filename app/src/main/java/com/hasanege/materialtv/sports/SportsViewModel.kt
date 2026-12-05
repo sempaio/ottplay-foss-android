@@ -52,6 +52,10 @@ class SportsViewModel @Inject constructor(
         _uiState.update { it.copy(selectedCategory = category) }
     }
 
+    fun selectDay(day: SportsDayFilter) {
+        _uiState.update { it.copy(selectedDay = day) }
+    }
+
     private fun publishState(
         isLoading: Boolean = _uiState.value.isLoading,
         errorMessage: String? = _uiState.value.errorMessage

@@ -287,7 +287,7 @@ class ExoPlayerEngine : PlayerEngine {
             val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(context!!)
                 .setDataSourceFactory(dataSourceFactory)
                 .setLoadErrorHandlingPolicy(
-                    androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(2) // Reduced retries from 3 to 2
+                    androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy(4)
                 )
 
             val mediaItem = MediaItem.fromUri(url)
