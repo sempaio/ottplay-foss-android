@@ -423,7 +423,7 @@ fun PagedLiveTVList(liveStreams: LazyPagingItems<LiveStream>, modifier: Modifier
                                 .build(),
                             imageLoader = ImageConfig.getImageLoader(context),
                             contentDescription = liveStream.name ?: "",
-                            contentScale = ContentScale.Crop,
+                            contentScale = ContentScale.Fit,
                             error = painterResource(R.drawable.ic_placeholder),
                             placeholder = painterResource(R.drawable.ic_placeholder),
                             modifier = Modifier

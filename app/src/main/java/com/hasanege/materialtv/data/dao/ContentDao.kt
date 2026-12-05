@@ -17,6 +17,9 @@ interface ContentDao {
     @Query("SELECT * FROM contents WHERE type = :type AND profileId = :profileId")
     fun observeAll(type: ContentType, profileId: String): kotlinx.coroutines.flow.Flow<List<ContentEntity>>
 
+    @Query("SELECT * FROM contents WHERE type = :type AND profileId = :profileId")
+    suspend fun getAllOnce(type: ContentType, profileId: String): List<ContentEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(contents: List<ContentEntity>)
 

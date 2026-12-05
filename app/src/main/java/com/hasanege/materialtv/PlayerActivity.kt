@@ -186,6 +186,7 @@ class PlayerActivity : ComponentActivity() {
     private var liveStreamName: String? = null
     private var isLiveStream: Boolean = false
     private var isDownloadedFile: Boolean = false
+    private var hasTriedVlcToExoFallback: Boolean = false
     private var streamId: Int = -1
     private var uri: String? = null
     private var originalUrl: String? = null
@@ -991,9 +992,19 @@ class PlayerActivity : ComponentActivity() {
                               android.widget.Toast.makeText(this@PlayerActivity, "Erro na reprodução: ${StringUtils.sanitizeUrl(error.message)}", android.widget.Toast.LENGTH_LONG).show()
                           }
                       }
+                 } else if (engineType == EngineType.VLC && !hasTriedVlcToExoFallback && !isDownloadedFile) {
+                      hasTriedVlcToExoFallback = true
+                      android.util.Log.w("PlayerActivity", "VLC falhou (${error.message}); tentando fallback automático com ExoPlayer.")
+                      val currentPos = this@apply.getCurrentPosition()
+                      engineType = EngineType.EXOPLAYER
+                      initializeResolvedPlayer(url, currentPos)
                  } else {
-                      android.widget.Toast.makeText(this@PlayerActivity, "Erro no mecanismo ${engineType.name}: ${StringUtils.sanitizeUrl(error.message)}", android.widget.Toast.LENGTH_LONG).show()
-                }
+                      android.widget.Toast.makeText(
+                          this@PlayerActivity,
+                          "Não foi possível reproduzir este conteúdo no momento (fonte indisponível ou limite do provedor).",
+                          android.widget.Toast.LENGTH_LONG
+                      ).show()
+                 }
             }
             
             prepare(prepareUrl, position)

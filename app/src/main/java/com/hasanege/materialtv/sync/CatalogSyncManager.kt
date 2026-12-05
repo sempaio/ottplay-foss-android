@@ -40,6 +40,10 @@ class CatalogSyncManager @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
 
     suspend fun syncIfNeeded(profileId: String, username: String, password: String, forceSync: Boolean = false) = withContext(Dispatchers.IO) {
+        // Garante remoção imediata de canais duplicados já gravados no banco local (Room),
+        // inclusive para a paginação de CategoryScreen ("Ver tudo").
+        deduplicateCachedLiveChannels(profileId)
+
         if (!forceSync) {
             val lastSync = syncMetaDao.getSyncMeta(profileId, "content_${ContentType.VOD.name}")
             val twelveHoursInMillis = 12 * 60 * 60 * 1000L
@@ -139,6 +143,36 @@ class CatalogSyncManager @Inject constructor(
         } catch (e: retrofit2.HttpException) {
             if (e.code() == 401 || e.code() == 403) throw e
             e.printStackTrace()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private suspend fun deduplicateCachedLiveChannels(profileId: String) {
+        try {
+            val cached = contentDao.getAllOnce(ContentType.LIVE, profileId)
+            if (cached.size <= 1) return
+            val asLiveStreams = cached.map { entity ->
+                LiveStream(
+                    streamId = entity.streamId.toIntOrNull(),
+                    name = entity.name,
+                    streamIcon = entity.posterUrl,
+                    epgChannelId = null,
+                    categoryId = entity.categoryId
+                )
+            }
+            val keptIds = com.hasanege.materialtv.utils.LiveChannelDeduplicator
+                .deduplicate(asLiveStreams)
+                .mapNotNull { it.streamId?.toString() }
+                .toSet()
+            val redundantIds = cached.map { it.streamId }.filter { it !in keptIds }
+            if (redundantIds.isNotEmpty()) {
+                database.withTransaction {
+                    redundantIds.chunked(500).forEach { chunk ->
+                        contentDao.deleteByIds(chunk, ContentType.LIVE, profileId)
+                    }
+                }
+            }
         } catch (e: Exception) {
             e.printStackTrace()
         }
