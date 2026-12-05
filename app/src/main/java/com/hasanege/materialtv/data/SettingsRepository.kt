@@ -27,13 +27,13 @@ class SettingsRepository @Inject constructor(@dagger.hilt.android.qualifiers.App
     // Expose default player preference as enum
     val defaultPlayerPreference: kotlinx.coroutines.flow.StateFlow<com.hasanege.materialtv.data.PlayerPreference> =
         context.settingsDataStore.data.map { prefs ->
-            val prefString = prefs[DEFAULT_PLAYER] ?: "VLC"
+            val prefString = prefs[DEFAULT_PLAYER] ?: "HYBRID"
             try {
                 com.hasanege.materialtv.data.PlayerPreference.valueOf(prefString.uppercase())
             } catch (e: IllegalArgumentException) {
-                com.hasanege.materialtv.data.PlayerPreference.VLC
+                com.hasanege.materialtv.data.PlayerPreference.HYBRID
             }
-        }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.hasanege.materialtv.data.PlayerPreference.VLC)
+        }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, com.hasanege.materialtv.data.PlayerPreference.HYBRID)
 
     suspend fun setDefaultPlayerPreference(value: com.hasanege.materialtv.data.PlayerPreference) {
         context.settingsDataStore.edit { prefs ->
@@ -122,8 +122,8 @@ class SettingsRepository @Inject constructor(@dagger.hilt.android.qualifiers.App
     }
 
     val defaultPlayer: kotlinx.coroutines.flow.StateFlow<String> = context.settingsDataStore.data.map { prefs ->
-        prefs[DEFAULT_PLAYER] ?: "VLC"
-    }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, "VLC")
+        prefs[DEFAULT_PLAYER] ?: "HYBRID"
+    }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, "HYBRID")
 
     val language: Flow<String> = context.settingsDataStore.data.map { prefs ->
         prefs[LANGUAGE] ?: "system"
