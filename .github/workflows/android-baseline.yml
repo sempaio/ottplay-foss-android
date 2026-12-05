@@ -1,0 +1,72 @@
+name: Build MaterialTV Android baseline
+
+on:
+  push:
+    branches:
+      - feat/starlink-materialtv-android
+    paths:
+      - .github/workflows/android-baseline.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: materialtv-import-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  import-and-build:
+    runs-on: ubuntu-24.04
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - name: Checkout STARLINK work branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/starlink-materialtv-android
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Import original MaterialTV source
+        run: |
+          git clone --depth 1 https://github.com/hasan-ege/MaterialTV.git /tmp/materialtv
+          rsync -a --exclude='.git' --exclude='.github' /tmp/materialtv/ ./
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Import upstream MaterialTV source baseline"
+            git push origin HEAD:feat/starlink-materialtv-android
+          else
+            echo "No source changes to import."
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK packages
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Build original MaterialTV baseline
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload baseline APK for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: materialtv-android-baseline-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
