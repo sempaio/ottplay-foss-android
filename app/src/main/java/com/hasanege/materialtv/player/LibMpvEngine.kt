@@ -33,7 +33,7 @@ class LibMpvEngine : PlayerEngine {
             mpvInstance.setOptionString("vo", "gpu")
             mpvInstance.setOptionString("hwdec", "auto")
             mpvInstance.setOptionString("sub-font-size", "45")
-            mpvInstance.setOptionString("tls-verify", "no")
+            mpvInstance.setOptionString("tls-verify", "yes")
             mpvInstance.setOptionString(
                 "user-agent",
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36"
@@ -101,7 +101,7 @@ class LibMpvEngine : PlayerEngine {
             mpv = mpvInstance
         } catch (t: Throwable) {
             Log.e("LibMpvEngine", "Error initializing libmpv: ${t.message}", t)
-            throw Exception("MPV native library load failed on this device (${t.localizedMessage}).", t)
+            throw Exception("Não foi possível carregar a biblioteca MPV neste aparelho (${t.localizedMessage}).", t)
         }
     }
 
