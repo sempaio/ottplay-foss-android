@@ -53,6 +53,7 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
+          echo "Using runner Android SDK at $ANDROID_HOME"
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses
