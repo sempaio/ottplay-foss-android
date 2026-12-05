@@ -77,10 +77,12 @@ Criar um aplicativo Android independente chamado **STARLINK IPTV**, usando o pro
 - Próximo passo técnico bloqueante: habilitar acesso de leitura do GitHub App ao repositório privado M81 e disponibilizar um caminho de importação integral do repositório MaterialTV (fork no GitHub ou clone em ambiente com acesso ao GitHub).
 
 
-## Registro de execução — automação de importação (2026-12-04)
-- Criado o workflow `.github/workflows/import-materialtv.yml` na branch `feat/starlink-materialtv-android`.
-- O workflow está preparado para clonar o repositório público MaterialTV, copiar a árvore original para a branch de trabalho sem alterar `main`, registrar um commit de importação e executar `assembleDebug` com Java 17 e Android SDK 36.
-- Commit que adicionou o workflow: `69f51788cd58ff5d50e13de8546589d860b649c0`.
-- Verificação após o commit: a API de Actions retornou zero execuções para esse commit e zero execuções listadas na branch. A tentativa de iniciar a execução pelo navegador conectado foi bloqueada por falta de créditos do serviço de automação.
-- Portanto, o workflow foi criado, mas **a importação ainda não foi executada**, nenhum APK foi produzido e nenhum teste de compilação foi realizado.
-- Para continuar, é necessário iniciar manualmente o workflow na aba Actions do GitHub (workflow_dispatch) ou disponibilizar um runner/ambiente com acesso ao GitHub. Após a execução, verificar o log, o commit de importação e o artefato APK antes de prosseguir com a adaptação STARLINK.
+## Registro de execução — importação e compilação (2026-12-04/05)
+- Criado workflow GitHub Actions para importar a base original e compilar o baseline Android.
+- **Importação concluída:** commit `b977bc30e61ed61074d5f06f288ca3b1b860be88` (`Import upstream MaterialTV source baseline`), executado por `github-actions[bot]`.
+- A árvore da branch agora contém a estrutura real do MaterialTV: `app/`, fontes Kotlin, recursos Android, Gradle Wrapper, arquivos de configuração e licença original.
+- A branch de trabalho permanece `feat/starlink-materialtv-android`; `main` não foi modificada.
+- Primeira compilação interrompida na configuração do Android SDK, antes de executar Gradle. O log apontou falha do pacote legado `tools` dentro de `android-actions/setup-android`.
+- Workflow corrigido para usar o SDK pré-instalado no runner Ubuntu 24.04 e instalar explicitamente platform-tools, Android 36 e Build Tools 36. Uma nova execução foi iniciada; ainda sem resultado final confirmado neste registro.
+- **Ainda não há APK validado.** A importação da base está concluída, mas renomeação/identidade STARLINK, integração M81 e testes de reprodução ainda não foram implementados.
+- O repositório privado M81 continua sem acesso de leitura nesta conexão; será necessário habilitar a permissão do GitHub App ou fornecer os arquivos/contrato da API sem segredos.
