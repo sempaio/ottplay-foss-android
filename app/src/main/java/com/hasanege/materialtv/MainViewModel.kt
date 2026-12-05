@@ -183,7 +183,7 @@ class MainViewModel @Inject constructor(
                 error = errorMsg
                 android.util.Log.e("MainViewModel", errorMsg)
             } catch (e: java.net.MalformedURLException) {
-                val errorMsg = "Invalid URL format"
+                val errorMsg = "Formato de endereço inválido."
                 error = errorMsg
                 android.util.Log.e("MainViewModel", errorMsg)
             } catch (e: java.io.IOException) {
