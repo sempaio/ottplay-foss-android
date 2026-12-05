@@ -191,6 +191,39 @@ class PlayerActivity : ComponentActivity() {
     private var liveStallWatchdogJob: kotlinx.coroutines.Job? = null
     private var liveEosRetryCount: Int = 0
     private var lastLiveStartTimeMs: Long = 0L
+    private var abrDirectFallbackUrl: String? = null
+
+    private fun resolveAbrLiveUrlIfAvailable(url: String, targetEngine: EngineType): String {
+        if (!isLiveStream || isDownloadedFile || liveStreamId == -1 || targetEngine != EngineType.EXOPLAYER) {
+            abrDirectFallbackUrl = null
+            return url
+        }
+        if (!url.contains("/live-hls/") || !url.substringBefore("?").lowercase().endsWith(".m3u8")) {
+            abrDirectFallbackUrl = null
+            return url
+        }
+        if (com.hasanege.materialtv.network.SessionManager.loginType == com.hasanege.materialtv.network.SessionManager.LoginType.M3U) {
+            abrDirectFallbackUrl = null
+            return url
+        }
+        com.hasanege.materialtv.utils.LiveChannelVariantRegistry.load(this@PlayerActivity)
+        val variants = com.hasanege.materialtv.utils.LiveChannelVariantRegistry.getVariants(liveStreamId)
+        val abrFile = com.hasanege.materialtv.utils.LiveAbrPlaylistBuilder.writeAbrPlaylistFile(
+            cacheDir = cacheDir,
+            primaryStreamId = liveStreamId,
+            variants = variants
+        ) { sid ->
+            com.hasanege.materialtv.network.SessionManager.buildStreamUrl("live", sid, "ts")
+        }
+        return if (abrFile != null) {
+            abrDirectFallbackUrl = url
+            android.util.Log.i("PlayerActivity", "ABR estilo YouTube ativado para canal $liveStreamId (${variants.size} variantes)")
+            android.net.Uri.fromFile(abrFile).toString()
+        } else {
+            abrDirectFallbackUrl = null
+            url
+        }
+    }
 
     private fun tryNextLiveVariant(reason: String): Boolean {
         if (liveStreamId == -1) return false
@@ -986,12 +1019,6 @@ class PlayerActivity : ComponentActivity() {
     private fun initializeResolvedPlayer(url: String, position: Long) {
         currentUrl = url
 
-        val prepareUrl = if (isDownloadedFile && !url.contains("://")) {
-            "file://$url"
-        } else {
-            url
-        }
-
         val settingsRepo = com.hasanege.materialtv.data.SettingsRepository.getInstance(this@PlayerActivity)
         val useVlcForDownloads = settingsRepo.useVlcForDownloads.value
 
@@ -999,6 +1026,15 @@ class PlayerActivity : ComponentActivity() {
             EngineType.VLC
         } else {
             engineType
+        }
+
+        val prepareUrl = if (isDownloadedFile && !url.contains("://")) {
+            "file://$url"
+        } else if (activeLiveVariantStreamId == -1) {
+            resolveAbrLiveUrlIfAvailable(url, targetEngineType)
+        } else {
+            abrDirectFallbackUrl = null
+            url
         }
 
         val existingEngine = playerEngine
@@ -1042,6 +1078,15 @@ class PlayerActivity : ComponentActivity() {
         newEngine.apply {
             setSubtitleSize("Normal")
             setOnErrorCallback { error ->
+                 // Se a Master Playlist ABR falhar, cai silenciosamente para a URL HLS direta do canal
+                 val directFromAbr = abrDirectFallbackUrl
+                 if (directFromAbr != null) {
+                     abrDirectFallbackUrl = null
+                     activeLiveVariantStreamId = liveStreamId
+                     android.util.Log.w("PlayerActivity", "ABR master falhou (${error.message}); usando HLS direto do canal.")
+                     initializeResolvedPlayer(directFromAbr, 0L)
+                     return@setOnErrorCallback
+                 }
                  // Se /live-hls/*.m3u8 falhar (ex.: servidor Xtream genérico sem rota live-hls), tenta .ts antes do failover
                  val failingUrl = currentUrl
                  if (isLiveStream && failingUrl != null && failingUrl.contains("/live-hls/")) {

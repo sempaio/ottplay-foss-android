@@ -63,6 +63,9 @@ class ExoPlayerEngine : PlayerEngine {
         val trackSelector = androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context).apply {
             setParameters(
                 buildUponParameters()
+                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                    .setAllowVideoNonSeamlessAdaptiveness(true)
+                    .setAllowVideoMixedDecoderSupportAdaptiveness(true)
                     .setAllowAudioMixedMimeTypeAdaptiveness(true)
                     .setAllowAudioMixedSampleRateAdaptiveness(true)
                     .setAllowAudioMixedChannelCountAdaptiveness(true)
@@ -135,7 +138,11 @@ class ExoPlayerEngine : PlayerEngine {
                 format: Format,
                 decoderReuseEvaluation: DecoderReuseEvaluation?
             ) {
-                videoFormat = "${format.width}x${format.height} (${format.sampleMimeType})"
+                val newFmt = "${format.width}x${format.height} (${format.sampleMimeType})"
+                if (videoFormat != newFmt) {
+                    android.util.Log.i("ExoPlayerEngine", "ABR video format: ${videoFormat ?: "init"} -> $newFmt")
+                }
+                videoFormat = newFmt
                 // Fallback to format bitrate if we haven't calculated one yet
                 if (currentBitrate == 0L && format.bitrate != Format.NO_VALUE) {
                     currentBitrate = format.bitrate.toLong()
@@ -262,8 +269,9 @@ class ExoPlayerEngine : PlayerEngine {
         pendingStartPosition = startPosition
         // Lokal dosyalar ve HTTP URL'leri ayır
         val isNetworkUrl = url.startsWith("http://") || url.startsWith("https://")
+        val isLocalAbrPlaylist = url.startsWith("file://") && url.substringBefore("?").lowercase().endsWith(".m3u8")
 
-        if (isNetworkUrl) {
+        if (isNetworkUrl || isLocalAbrPlaylist) {
             val httpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
                 .setUserAgent("STARLINK-IPTV-Android")
                 .setAllowCrossProtocolRedirects(true)
