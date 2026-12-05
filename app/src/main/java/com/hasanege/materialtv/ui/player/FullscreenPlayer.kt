@@ -674,28 +674,41 @@ fun FullscreenPlayer(
             val recapSeg = skipDbSegments?.recap
             val outroSeg = skipDbSegments?.outro
 
-            val isNearEnd = if (outroSeg != null) {
+            val hasNextEpisode = remember(episodes, currentEpisode) {
+                if (episodes.isNullOrEmpty() || currentEpisode == null) {
+                    false
+                } else {
+                    val currentIdx = episodes.indexOfFirst { it.id == currentEpisode.id }
+                    currentIdx >= 0 && currentIdx < episodes.lastIndex
+                }
+            }
+            val isSeriesWithNextEpisode = !isLiveStream &&
+                contentType == com.hasanege.materialtv.model.PlaybackContentType.SERIES &&
+                hasNextEpisode
+
+            val isNearEnd = if (!isSeriesWithNextEpisode || outroSeg != null) {
                 false
             } else {
-                val thresholdMs = nextEpisodeThresholdMinutes * 60 * 1000L
-                duration > 0 && currentPosition >= duration - thresholdMs
+                val configuredThresholdMs = nextEpisodeThresholdMinutes.coerceAtLeast(1) * 60 * 1000L
+                val safeThresholdMs = configuredThresholdMs.coerceAtMost((duration / 4L).coerceAtLeast(15_000L))
+                duration > 60_000L && currentPosition > 0L && currentPosition >= (duration - safeThresholdMs)
             }
 
-            val inIntroWindow = introSeg != null && currentPosition >= (introSeg.startMs - 1000).coerceAtLeast(0) && currentPosition <= introSeg.endMs
-            val inRecapWindow = recapSeg != null && currentPosition >= (recapSeg.startMs - 1000).coerceAtLeast(0) && currentPosition <= recapSeg.endMs
-            val inOutroWindow = outroSeg != null && currentPosition >= (outroSeg.startMs - 1000).coerceAtLeast(0) && currentPosition <= outroSeg.endMs
+            val inIntroWindow = !isLiveStream && introSeg != null && currentPosition >= (introSeg.startMs - 1000).coerceAtLeast(0) && currentPosition <= introSeg.endMs
+            val inRecapWindow = !isLiveStream && recapSeg != null && currentPosition >= (recapSeg.startMs - 1000).coerceAtLeast(0) && currentPosition <= recapSeg.endMs
+            val inOutroWindow = isSeriesWithNextEpisode && outroSeg != null && currentPosition >= (outroSeg.startMs - 1000).coerceAtLeast(0) && currentPosition <= outroSeg.endMs
 
             if (!inPipMode && (inIntroWindow || inRecapWindow || inOutroWindow)) {
                 val (labelText, onClickAction) = when {
                     inIntroWindow -> Pair(stringResource(R.string.player_skip_intro), {
-                        if (duration > 0 && duration - introSeg!!.endMs < 10000) {
+                        if (isSeriesWithNextEpisode && duration > 0 && duration - introSeg!!.endMs < 10000) {
                             onNext()
                         } else {
                             engine.seekTo(introSeg!!.endMs)
                         }
                     })
                     inRecapWindow -> Pair(stringResource(R.string.player_skip_recap), {
-                        if (duration > 0 && duration - recapSeg!!.endMs < 10000) {
+                        if (isSeriesWithNextEpisode && duration > 0 && duration - recapSeg!!.endMs < 10000) {
                             onNext()
                         } else {
                             engine.seekTo(recapSeg!!.endMs)
@@ -719,9 +732,9 @@ fun FullscreenPlayer(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(bottom = 120.dp, end = 32.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.8f), contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.85f), contentColor = Color.Black)
                 ) {
-                    Text("Play Next Episode", fontWeight = FontWeight.Bold)
+                    Text("Próximo episódio", fontWeight = FontWeight.Bold)
                 }
             }
             
