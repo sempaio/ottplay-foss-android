@@ -18,6 +18,16 @@ class M81PlaybackResolverTest {
     private val panelUrl = "https://panel.taila5c5c2.ts.net/"
 
     @Test
+    fun buildStreamUrl_neverProducesDoubleSlash() {
+        SessionManager.serverUrl = "https://panel.taila5c5c2.ts.net/"
+        SessionManager.username = "u1"
+        SessionManager.password = "p1"
+        val url = SessionManager.buildStreamUrl("live", 2002150103, "ts")
+        assertEquals("https://panel.taila5c5c2.ts.net/live/u1/p1/2002150103.ts", url)
+        SessionManager.clear()
+    }
+
+    @Test
     fun parsePlaybackTarget_handlesLiveMovieSeriesAndDoubleSlash() {
         val live = M81PlaybackResolver.parsePlaybackTarget(
             "https://panel.taila5c5c2.ts.net//live/user1/pass1/101.ts",

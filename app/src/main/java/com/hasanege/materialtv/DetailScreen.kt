@@ -1596,7 +1596,7 @@ fun MovieDetailScreenRoute(
                 if (autoPlay && !hasAutoPlayed) {
                     hasAutoPlayed = true
                     val ext = movieData?.containerExtension ?: "mp4"
-                    val url = "${com.hasanege.materialtv.network.SessionManager.serverUrl}/movie/${com.hasanege.materialtv.network.SessionManager.username}/${com.hasanege.materialtv.network.SessionManager.password}/${streamId}.${ext}"
+                    val url = com.hasanege.materialtv.network.SessionManager.buildStreamUrl("movie", streamId, ext)
                     onNavigateToPlayer(url, movieData?.name ?: initialTitle, streamId, -1, resumePosition, coverIcon, bestImdbId, tmdbId)
                 }
             }
@@ -1610,7 +1610,7 @@ fun MovieDetailScreenRoute(
                 onBack = onBack,
                 onPlayMovie = {
                     val ext = movieData?.containerExtension ?: "mp4"
-                    val url = "${com.hasanege.materialtv.network.SessionManager.serverUrl}/movie/${com.hasanege.materialtv.network.SessionManager.username}/${com.hasanege.materialtv.network.SessionManager.password}/${streamId}.${ext}"
+                    val url = com.hasanege.materialtv.network.SessionManager.buildStreamUrl("movie", streamId, ext)
                     onNavigateToPlayer(url, movieData?.name ?: initialTitle, streamId, -1, resumePosition, coverIcon, bestImdbId, tmdbId)
                 },
                 onDownloadMovie = {
@@ -1741,7 +1741,7 @@ fun SeriesDetailScreenRoute(
                 if (autoPlay && !hasAutoPlayed && resumeEpisode != null) {
                     hasAutoPlayed = true
                     val ext = resumeEpisode.containerExtension ?: "mkv"
-                    val url = "${com.hasanege.materialtv.network.SessionManager.serverUrl}/series/${com.hasanege.materialtv.network.SessionManager.username}/${com.hasanege.materialtv.network.SessionManager.password}/${resumeEpisode.id}.${ext}"
+                    val url = com.hasanege.materialtv.network.SessionManager.buildStreamUrl("series", resumeEpisode.id, ext)
                     onNavigateToPlayer(url, resumeEpisode.title ?: "", resumeEpisode.id.toIntOrNull() ?: -1, seriesId, resumePosition, seriesCover, bestImdbId, tmdbId, resumeEpisode.season, resumeEpisode.episodeNum?.toIntOrNull())
                 }
             }
@@ -1764,7 +1764,7 @@ fun SeriesDetailScreenRoute(
                         } else 0L
                     }
                     val ext = episode.containerExtension ?: "mkv"
-                    val url = "${com.hasanege.materialtv.network.SessionManager.serverUrl}/series/${com.hasanege.materialtv.network.SessionManager.username}/${com.hasanege.materialtv.network.SessionManager.password}/${episode.id}.${ext}"
+                    val url = com.hasanege.materialtv.network.SessionManager.buildStreamUrl("series", episode.id, ext)
                     onNavigateToPlayer(url, episode.title ?: "", episode.id.toIntOrNull() ?: -1, seriesId, pos, seriesCover, bestImdbId, tmdbId, episode.season, episode.episodeNum?.toIntOrNull())
                 },
                 onDownloadEpisode = { episode ->

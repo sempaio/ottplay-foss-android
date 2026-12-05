@@ -1443,7 +1443,7 @@ fun launchContinueWatchingItem(
         val streamUrl = if (SessionManager.loginType == SessionManager.LoginType.M3U) {
             com.hasanege.materialtv.data.M3uRepository.getStreamUrl(item.streamId)
         } else {
-            "${SessionManager.serverUrl}/live/${SessionManager.username}/${SessionManager.password}/${item.streamId}.ts"
+            SessionManager.buildStreamUrl("live", item.streamId, "ts")
         }
         if (!streamUrl.isNullOrEmpty()) {
             val intent = Intent(context, PlayerActivity::class.java).apply {

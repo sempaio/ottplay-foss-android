@@ -333,6 +333,7 @@ fun MaterialTVBottomNavBar(items: List<MainScreen>, currentItemRoute: String, on
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .padding(vertical = 8.dp, horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {

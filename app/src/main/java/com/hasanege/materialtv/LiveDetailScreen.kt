@@ -154,7 +154,7 @@ fun LiveDetailScreen(
         if (SessionManager.loginType == SessionManager.LoginType.M3U) {
             com.hasanege.materialtv.data.M3uRepository.getStreamUrl(streamId)
         } else {
-            "${SessionManager.serverUrl}/live/${SessionManager.username}/${SessionManager.password}/$streamId.ts"
+            SessionManager.buildStreamUrl("live", streamId, "ts")
         }
     }
 

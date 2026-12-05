@@ -487,7 +487,7 @@ fun ContinueWatchingCard(item: ContinueWatchingItem) {
             val liveUrl = if (SessionManager.loginType == SessionManager.LoginType.M3U) {
                 com.hasanege.materialtv.data.M3uRepository.getStreamUrl(item.streamId)
             } else {
-                "${SessionManager.serverUrl}/live/${SessionManager.username}/${SessionManager.password}/${item.streamId}.ts"
+                SessionManager.buildStreamUrl("live", item.streamId, "ts")
             }
             if (!liveUrl.isNullOrEmpty()) {
                 context.startActivity(Intent(context, PlayerActivity::class.java).apply {
@@ -596,7 +596,7 @@ fun SelectedChannelEpgCard(
             val url = if (SessionManager.loginType == SessionManager.LoginType.M3U) {
                 com.hasanege.materialtv.data.M3uRepository.getStreamUrl(item.streamId)
             } else {
-                "$serverUrl/live/$username/$password/${item.streamId}.ts"
+                "${serverUrl.trimEnd('/')}/live/$username/$password/${item.streamId}.ts"
             }
             if (!url.isNullOrEmpty()) {
                 context.startActivity(Intent(context, PlayerActivity::class.java).apply {

@@ -64,6 +64,14 @@ object SessionManager {
         }
     }
 
+    fun buildStreamUrl(kind: String, id: Any?, extension: String): String {
+        val base = (serverUrl ?: "").trimEnd('/')
+        val user = username ?: ""
+        val pass = password ?: ""
+        val cleanExt = extension.trimStart('.').ifBlank { if (kind == "live") "ts" else "mp4" }
+        return "$base/$kind/$user/$pass/$id.$cleanExt"
+    }
+
     fun clear() {
         loginType = LoginType.XTREAM
         serverUrl = null

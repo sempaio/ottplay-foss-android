@@ -164,7 +164,7 @@ private fun WatchHistoryScreen(
                                     val streamUrl = if (com.hasanege.materialtv.network.SessionManager.loginType == com.hasanege.materialtv.network.SessionManager.LoginType.M3U) {
                                         com.hasanege.materialtv.data.M3uRepository.getStreamUrl(item.streamId)
                                     } else {
-                                        "${com.hasanege.materialtv.network.SessionManager.serverUrl}/live/${com.hasanege.materialtv.network.SessionManager.username}/${com.hasanege.materialtv.network.SessionManager.password}/${item.streamId}.ts"
+                                        com.hasanege.materialtv.network.SessionManager.buildStreamUrl("live", item.streamId, "ts")
                                     }
                                     if (!streamUrl.isNullOrEmpty()) {
                                         context.startActivity(Intent(context, PlayerActivity::class.java).apply {

@@ -442,7 +442,7 @@ class PlayerActivity : ComponentActivity() {
                                      this@PlayerActivity.currentSeriesEpisode = targetEpisode
                                      this@PlayerActivity.title = targetEpisode?.title
                                      
-                                     val url = "${com.hasanege.materialtv.network.SessionManager.serverUrl}/series/${com.hasanege.materialtv.network.SessionManager.username}/${com.hasanege.materialtv.network.SessionManager.password}/${targetEpisode?.id}.${targetEpisode?.containerExtension}"
+                                     val url = com.hasanege.materialtv.network.SessionManager.buildStreamUrl("series", targetEpisode?.id, targetEpisode?.containerExtension ?: "mp4")
                                      val intentPosition = intent.getLongExtra("position", 0L)
                                      val historyPosition = watchHistory.find { it.episodeId == targetEpisode?.id || it.streamId.toString() == targetEpisode?.id }?.let {
                                          if (!WatchHistoryManager.isFinished(it, nextEpisodeThreshold)) it.position else 0L
@@ -935,7 +935,7 @@ class PlayerActivity : ComponentActivity() {
 
         val existingEngine = playerEngine
         if (existingEngine != null && targetEngineType == engineType) {
-            android.util.Log.d("PlayerActivity", "Reusing existing $engineType engine for seamless episode switch: $prepareUrl")
+            android.util.Log.d("PlayerActivity", "Reusing existing $engineType engine for seamless episode switch: ${StringUtils.sanitizeUrl(prepareUrl)}")
             existingEngine.prepare(prepareUrl, position)
             existingEngine.play()
             setPipAutoEnterEnabled(true)
@@ -944,7 +944,7 @@ class PlayerActivity : ComponentActivity() {
             return
         }
 
-        android.util.Log.d("PlayerActivity", "Initializing new $targetEngineType engine for $prepareUrl")
+        android.util.Log.d("PlayerActivity", "Initializing new $targetEngineType engine for ${StringUtils.sanitizeUrl(prepareUrl)}")
         // Null out playerEngine state first so Compose unbinds cleanly
         playerEngine = null
         existingEngine?.release()
@@ -1116,7 +1116,7 @@ class PlayerActivity : ComponentActivity() {
             return com.hasanege.materialtv.data.M3uRepository.getStreamUrl(movie.streamId ?: 0) ?: ""
         }
         val extension = movie.containerExtension ?: "mp4"
-        return "${SessionManager.serverUrl}/movie/${SessionManager.username}/${SessionManager.password}/${movie.streamId}.$extension"
+        return SessionManager.buildStreamUrl("movie", movie.streamId, extension)
     }
 
     private fun episodeUrl(episode: Episode): String {
@@ -1126,15 +1126,15 @@ class PlayerActivity : ComponentActivity() {
             return com.hasanege.materialtv.data.M3uRepository.getStreamUrl(streamId) ?: ""
         }
         val extension = episode.containerExtension ?: "mkv"
-        return "${SessionManager.serverUrl}/series/${SessionManager.username}/${SessionManager.password}/${episode.id}.$extension"
+        return SessionManager.buildStreamUrl("series", episode.id, extension)
     }
 
     private fun movieSubtitleUrl(movie: VodItem): String {
-        return "${SessionManager.serverUrl}/movie/${SessionManager.username}/${SessionManager.password}/${movie.streamId}.srt"
+        return SessionManager.buildStreamUrl("movie", movie.streamId, "srt")
     }
 
     private fun episodeSubtitleUrl(episode: Episode): String {
-        return "${SessionManager.serverUrl}/series/${SessionManager.username}/${SessionManager.password}/${episode.id}.srt"
+        return SessionManager.buildStreamUrl("series", episode.id, "srt")
     }
 
 
