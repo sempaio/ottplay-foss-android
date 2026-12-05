@@ -378,7 +378,7 @@ class SettingsRepository @Inject constructor(@dagger.hilt.android.qualifiers.App
 
     // Navigation Bar Style
     val navBarStyle: Flow<String> = context.settingsDataStore.data.map { prefs ->
-        prefs[NAV_BAR_STYLE] ?: "bottom"
+        prefs[NAV_BAR_STYLE] ?: "floating"
     }
 
     suspend fun setNavBarStyle(style: String) {

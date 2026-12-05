@@ -264,6 +264,30 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun logout() {
+        val token = com.hasanege.materialtv.network.SessionManager.appSessionToken
+            ?: credentialsManager.getAppSessionToken()
+        val deviceId = com.hasanege.materialtv.network.SessionManager.appDeviceId
+            ?: credentialsManager.getOrCreateDeviceId()
+        val panelUrl = com.hasanege.materialtv.network.SessionManager.serverUrl
+            ?: credentialsManager.getServerUrl()
+            ?: com.hasanege.materialtv.network.M81Panel.BASE_URL
+
+        if (!token.isNullOrBlank() && deviceId.isNotBlank()) {
+            val normalizedBase = if (panelUrl.endsWith("/")) panelUrl else "$panelUrl/"
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                runCatching {
+                    com.hasanege.materialtv.network.RetrofitClient
+                        .getM81AuthApi(normalizedBase)
+                        .logout(
+                            com.hasanege.materialtv.network.M81SessionRequest(
+                                sessionToken = token,
+                                deviceId = deviceId
+                            )
+                        )
+                }
+            }
+        }
+
         com.hasanege.materialtv.network.SessionManager.clear()
         credentialsManager.clearCredentials()
     }
@@ -279,21 +303,21 @@ data class UserLevel(
 
 object UserLevels {
     val ALL: List<UserLevel> = listOf(
-        UserLevel("Yeni Başlayan",  "🌱", 0,   2,    "Yolculuğuna hoş geldin!"),
-        UserLevel("Meraklı",        "👀", 2,   5,    "İzlemeyi sevmeye başladın."),
-        UserLevel("Seyirci",        "🪑", 5,   10,   "Düzenli bir izleyici olmaya başlıyorsun."),
-        UserLevel("Amatör",         "🐣", 10,  20,   "İzleme alışkanlığın oturmaya başladı."),
-        UserLevel("Tutkulu",        "❤️", 20,  35,   "Ekran başından kalkmak zorlaşıyor."),
-        UserLevel("Dizi Kurdu",     "📺", 35,  50,   "Dizilere bağımlılık seviyesi: tehlikeli."),
-        UserLevel("Film Keyfi",     "🎬", 50,  70,   "Sinema zevki gelişmiş biri."),
-        UserLevel("Binge Watcher",  "🍿", 70,  100,  "Bir oturuşta tüm sezonu bitirebilirsin."),
-        UserLevel("Gece Kuşu",      "🦉", 100, 150,  "Gece yarısı bölüm bitirmek sıradan."),
-        UserLevel("Profesyonel",    "🎭", 150, 200,  "İzleme konusunda profesyonelleştin."),
-        UserLevel("Uzman",          "🏆", 200, 300,  "Neredeyse her şeyi izlediniz."),
-        UserLevel("Eleştirmen",     "🎖️", 300, 400, "İzlediklerini değerlendiren biri."),
-        UserLevel("Efsane",         "👑", 400, 500,  "Efsane statüsüne ulaştın!"),
-        UserLevel("Binge Master",   "💎", 500, 750,  "Binge izlemenin zirvesi."),
-        UserLevel("Hall of Fame",   "🌟", 750, Long.MAX_VALUE, "İzleme tarihine geçtin.")
+        UserLevel("Iniciante",      "🌱", 0,   2,    "Bem-vindo ao STARLINK IPTV!"),
+        UserLevel("Curioso",        "👀", 2,   5,    "Você está começando a curtir."),
+        UserLevel("Espectador",     "🪑", 5,   10,   "Assistindo com frequência."),
+        UserLevel("Entusiasta",     "🐣", 10,  20,   "O entretenimento já faz parte da rotina."),
+        UserLevel("Apaixonado",     "❤️", 20,  35,   "Difícil largar a tela."),
+        UserLevel("Maratonista",    "📺", 35,  50,   "Séries em sequência sem parar."),
+        UserLevel("Cinéfilo",       "🎬", 50,  70,   "Bom gosto para grandes filmes."),
+        UserLevel("Viciado em Séries", "🍿", 70, 100, "Uma temporada inteira de uma vez."),
+        UserLevel("Coruja",         "🦉", 100, 150,  "Madrugada adentro assistindo."),
+        UserLevel("Profissional",   "🎭", 150, 200,  "Domina tudo do catálogo."),
+        UserLevel("Especialista",   "🏆", 200, 300,  "Quase nada passa despercebido."),
+        UserLevel("Crítico",        "🎖️", 300, 400, "Avalia cada produção com olhar apurado."),
+        UserLevel("Lenda",          "👑", 400, 500,  "Você alcançou o nível lendário!"),
+        UserLevel("Mestre STARLINK","💎", 500, 750,  "O topo das maratonas."),
+        UserLevel("Hall da Fama",   "🌟", 750, Long.MAX_VALUE, "História feita no STARLINK IPTV.")
     )
 
     fun forHours(hours: Long): UserLevel =

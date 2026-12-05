@@ -41,7 +41,7 @@ class CatalogSyncManager @Inject constructor(
 
     suspend fun syncIfNeeded(profileId: String, username: String, password: String, forceSync: Boolean = false) = withContext(Dispatchers.IO) {
         if (!forceSync) {
-            val lastSync = syncMetaDao.getSyncMeta(profileId, ContentType.VOD.name)
+            val lastSync = syncMetaDao.getSyncMeta(profileId, "content_${ContentType.VOD.name}")
             val twelveHoursInMillis = 12 * 60 * 60 * 1000L
             if (lastSync != null && System.currentTimeMillis() - lastSync.lastSyncAt < twelveHoursInMillis) {
                 // Already synced recently
@@ -84,6 +84,9 @@ class CatalogSyncManager @Inject constructor(
                     categoryDao.deleteByIds(toDelete.toList(), type, profileId)
                 }
             }
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 401 || e.code() == 403) throw e
+            e.printStackTrace()
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -98,6 +101,9 @@ class CatalogSyncManager @Inject constructor(
             
             val incoming = dtos.map { it.toContentEntity(profileId, it.categoryId ?: "") }
             applyContentDiff(ContentType.VOD, profileId, incoming)
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 401 || e.code() == 403) throw e
+            e.printStackTrace()
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -112,6 +118,9 @@ class CatalogSyncManager @Inject constructor(
             
             val incoming = dtos.map { it.toContentEntity(profileId, it.categoryId ?: "") }
             applyContentDiff(ContentType.SERIES, profileId, incoming)
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 401 || e.code() == 403) throw e
+            e.printStackTrace()
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -126,6 +135,9 @@ class CatalogSyncManager @Inject constructor(
             
             val incoming = dtos.map { it.toContentEntity(profileId, it.categoryId ?: "") }
             applyContentDiff(ContentType.LIVE, profileId, incoming)
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() == 401 || e.code() == 403) throw e
+            e.printStackTrace()
         } catch (e: Exception) {
             e.printStackTrace()
         }

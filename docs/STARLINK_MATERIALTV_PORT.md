@@ -138,3 +138,23 @@ Criar um aplicativo Android independente chamado **STARLINK IPTV**, usando o pro
 - Interface em Português (Brasil), identidade visual STARLINK e ícone/banner próprios incluídos na compilação final.
 - Limitação: o login/sessão M81 usa os endpoints existentes do painel, mas o redirecionamento de reprodução com validação de sessão está no PR #66, ainda em rascunho. Até que seja aprovado, mesclado e implantado, a reprodução protegida por sessão no painel de produção não estará ativa. Não fazer fallback para URLs Xtream legadas, pois isso contornaria o limite por aparelho.
 - Painel M81: PR #66 em feat/android-session-auth, draft / not merged / not deployed. As branches main permanecem sem as alterações desta etapa.
+
+
+## Auditoria e evolução — Integração M81 + STARLINK SPORTS (2026-12-05)
+- **Painel M81 (`feat/android-session-auth` / PR #66):**
+  - Implementado EPG real nos actions `get_short_epg` e `get_simple_data_table` em `app/routers/xtream_api.py` a partir do XMLTV publicado (`app/services/epg.py`).
+  - Atualizado `_account` para reportar conexões ativas reais (`active_cons`) e limite de telas do plano (`max_connections`, padrão `3`).
+  - Corrigida a validação de query em `/player_api.php` e `/xmltv.php` para aceitar `password=""` quando autenticado por `Authorization: Bearer` + `X-Device-ID`.
+  - Enriquecido `get_vod_info` com `category_id`, `genre` e ano (`releasedate`) quando presente no título.
+  - Validação local: **39 testes `pytest` aprovados** (`tests/test_app_auth.py` + `tests/test_xtream_api.py`).
+- **Android STARLINK IPTV (`feat/starlink-materialtv-android`):**
+  - `ProfileViewModel.logout()` agora revoga a sessão no painel M81 (`POST /app/auth/logout`) antes de limpar o estado local, liberando a vaga no limite de 3 aparelhos.
+  - `MainActivity.checkAutoLoginDest()` recarrega `SessionManager.userInfo` após validar a sessão e exibe aviso claro em PT-BR quando a sessão expira ou é desconectada.
+  - `M81PlaybackResolver` refatorado para usar o host configurado do painel, tratar barra dupla (`//live/...`), proteger downloads (`DownloadManagerImpl`) e exibir mensagens específicas de erro sem fallback para URLs legadas.
+  - `CatalogSyncManager` corrigido para consistência da chave de sincronização e propagação de erros `401/403`.
+  - Interface aprimorada com barra inferior flutuante luminosa STARLINK (preto/azul-marinho + borda ciano/magenta) e nova **Aba de Esportes (STARLINK SPORTS)** (`SportsScreen`, `SportsViewModel`, `SportsRepository`, `SportsMatcher`) com placares reais + correspondência automática com canais esportivos autorizados do M81.
+  - Validação local: **11 testes unitários JUnit aprovados** (`LanguageManagerTest`, `M81PlaybackResolverTest`, `SportsMatcherTest`) e `assembleDebug` concluído com sucesso.
+  - APK ARM64 gerado: `STARLINK-IPTV-0.1.0-arm64-v8a.apk` (`103.527.126` bytes, SHA-256 `D070EC573F8D203165A2A28199BA6831AFC99240AF52097124A03CE91F45702D`).
+- **Pendências reais para conclusão total:**
+  - Aprovação, merge e implantação do PR #66 no painel M81 de produção (não executado sem autorização expressa).
+  - Instalação e teste ponta a ponta em aparelho Android físico (nenhum dispositivo físico estava conectado via ADB durante esta execução).

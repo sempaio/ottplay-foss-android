@@ -904,9 +904,11 @@ class PlayerActivity : ComponentActivity() {
                     "Falha ao autorizar a reprodução: ${StringUtils.sanitizeUrl(e.message)}",
                     e
                 )
+                val userMessage = e.message?.takeIf { it.isNotBlank() }
+                    ?: "Não foi possível autorizar a reprodução. Verifique sua sessão e tente novamente."
                 android.widget.Toast.makeText(
                     this@PlayerActivity,
-                    "Não foi possível autorizar a reprodução. Verifique sua sessão e tente novamente.",
+                    userMessage,
                     android.widget.Toast.LENGTH_LONG
                 ).show()
             }

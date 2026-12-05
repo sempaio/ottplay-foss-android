@@ -46,9 +46,15 @@ class DownloadManagerImpl private constructor(private val context: Context) : Do
      */
     override fun startDownload(movie: VodItem, imdbId: String?) {
         scope.launch {
-            val url = DownloadManager.getMovieStreamUrl(context, movie.streamId, movie.containerExtension)
-            if (url == null) {
+            val rawUrl = DownloadManager.getMovieStreamUrl(context, movie.streamId, movie.containerExtension)
+            if (rawUrl == null) {
                 android.util.Log.e("DownloadManager", "Could not generate URL for movie: ${movie.name}")
+                return@launch
+            }
+            val url = try {
+                com.hasanege.materialtv.network.M81PlaybackResolver.resolve(rawUrl)
+            } catch (e: Exception) {
+                android.util.Log.e("DownloadManager", "Falha ao autorizar download do filme: ${e.message}")
                 return@launch
             }
             
@@ -91,9 +97,15 @@ class DownloadManagerImpl private constructor(private val context: Context) : Do
      */
     override fun startDownload(episode: Episode, seriesName: String, seasonNumber: Int, episodeNumber: Int, seriesCoverUrl: String?, imdbId: String?, seriesId: Int?) {
         scope.launch {
-            val url = DownloadManager.getEpisodeStreamUrl(context, episode.id, episode.containerExtension)
-            if (url == null) {
+            val rawUrl = DownloadManager.getEpisodeStreamUrl(context, episode.id, episode.containerExtension)
+            if (rawUrl == null) {
                 android.util.Log.e("DownloadManager", "Could not generate URL for episode: ${episode.title}")
+                return@launch
+            }
+            val url = try {
+                com.hasanege.materialtv.network.M81PlaybackResolver.resolve(rawUrl)
+            } catch (e: Exception) {
+                android.util.Log.e("DownloadManager", "Falha ao autorizar download do episódio: ${e.message}")
                 return@launch
             }
             

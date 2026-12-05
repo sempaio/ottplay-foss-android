@@ -41,6 +41,10 @@ class MainViewModel @Inject constructor(
     var error by mutableStateOf<String?>(null)
         private set
 
+    fun setSessionNotice(message: String) {
+        error = message
+    }
+
     init {
         serverUrl = credentialsManager.getServerUrl() ?: ""
         username = credentialsManager.getUsername() ?: ""

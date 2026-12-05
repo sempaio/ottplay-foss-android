@@ -186,7 +186,8 @@ fun MaterialTVApp(
     downloadsViewModel: DownloadsViewModel = hiltViewModel(),
     profileViewModel: ProfileViewModel = hiltViewModel(),
     favoritesViewModel: FavoritesViewModel = hiltViewModel(),
-    searchViewModel: SearchViewModel = hiltViewModel()
+    searchViewModel: SearchViewModel = hiltViewModel(),
+    sportsViewModel: com.hasanege.materialtv.sports.SportsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val navController = LocalNavController.current
@@ -247,6 +248,7 @@ fun MaterialTVApp(
     // Determine initial navigation and tab based on startPage
     val initialNav = remember(startPage) {
         when (startPage) {
+            "sports" -> MainScreen.Sports.route
             "favorites" -> MainScreen.Favorites.route
             "downloads" -> MainScreen.Downloads.route
             "profile" -> MainScreen.Profile.route
@@ -264,7 +266,13 @@ fun MaterialTVApp(
     }
 
     val currentScreen = remember(initialNav) { mutableStateOf(initialNav) }
-    val bottomNavItems = listOf(MainScreen.Home, MainScreen.Favorites, MainScreen.Downloads, MainScreen.Profile)
+    val bottomNavItems = listOf(
+        MainScreen.Home,
+        MainScreen.Sports,
+        MainScreen.Favorites,
+        MainScreen.Downloads,
+        MainScreen.Profile
+    )
     
     // Search state
     var isSearchExpanded by remember { mutableStateOf(false) }
@@ -320,6 +328,10 @@ fun MaterialTVApp(
                                         NoConnectionScreen()
                                     }
                                 }
+                                MainScreen.Sports.route -> com.hasanege.materialtv.ui.screens.sports.SportsScreen(
+                                    homeViewModel = homeViewModel,
+                                    sportsViewModel = sportsViewModel
+                                )
                                 MainScreen.Favorites.route -> com.hasanege.materialtv.ui.screens.favorites.FavoritesScreen(favoritesViewModel)
                                 MainScreen.Downloads.route -> DownloadsScreen(downloadsViewModel)
                                 MainScreen.Profile.route -> ProfileScreen(profileViewModel)
@@ -354,6 +366,10 @@ fun MaterialTVApp(
                                         NoConnectionScreen()
                                     }
                                 }
+                                MainScreen.Sports.route -> com.hasanege.materialtv.ui.screens.sports.SportsScreen(
+                                    homeViewModel = homeViewModel,
+                                    sportsViewModel = sportsViewModel
+                                )
                                 MainScreen.Favorites.route -> com.hasanege.materialtv.ui.screens.favorites.FavoritesScreen(favoritesViewModel)
                                 MainScreen.Downloads.route -> DownloadsScreen(downloadsViewModel)
                                 MainScreen.Profile.route -> ProfileScreen(profileViewModel)

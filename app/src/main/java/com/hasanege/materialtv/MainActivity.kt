@@ -195,22 +195,41 @@ class MainActivity : AppCompatActivity() {
             val appSessionToken = credentialsManager.getAppSessionToken()
             if (!appSessionToken.isNullOrBlank()) {
                 val deviceId = credentialsManager.getOrCreateDeviceId()
+                val normalizedBase = if (serverUrl.endsWith("/")) serverUrl else "$serverUrl/"
                 return try {
-                    val validation = RetrofitClient.getM81AuthApi().validate(
+                    val validation = RetrofitClient.getM81AuthApi(normalizedBase).validate(
                         M81SessionRequest(sessionToken = appSessionToken, deviceId = deviceId)
                     )
                     if (validation.authorized) {
-                        SessionManager.initializeM81(serverUrl, username, password, appSessionToken, deviceId)
+                        SessionManager.initializeM81(normalizedBase, username, password, appSessionToken, deviceId)
+                        runCatching {
+                            val response = SessionManager.getApiService().authenticate(username, password)
+                            val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+                            val userInfoJson = (response as? kotlinx.serialization.json.JsonObject)?.get("user_info") as? kotlinx.serialization.json.JsonObject
+                            userInfoJson?.let {
+                                SessionManager.userInfo = json.decodeFromJsonElement(
+                                    com.hasanege.materialtv.model.AuthUserInfo.serializer(),
+                                    it
+                                )
+                            }
+                        }
                         com.hasanege.materialtv.navigation.Screen.Main.route
                     } else {
                         credentialsManager.clearAppSession()
+                        viewModel.setSessionNotice("Sua sessão expirou ou foi encerrada em outro aparelho. Entre novamente.")
                         com.hasanege.materialtv.navigation.Screen.Login.route
                     }
                 } catch (e: HttpException) {
                     credentialsManager.clearAppSession()
+                    val msg = when (e.code()) {
+                        403 -> "Sua conta está bloqueada ou vencida. Entre em contato com o atendimento."
+                        else -> "Sua sessão não está mais válida. Entre novamente."
+                    }
+                    viewModel.setSessionNotice(msg)
                     com.hasanege.materialtv.navigation.Screen.Login.route
                 } catch (e: Exception) {
                     // Em caso de falha de rede, mantém as credenciais para uma nova tentativa.
+                    viewModel.setSessionNotice("Não foi possível conectar ao painel. Verifique sua internet e tente novamente.")
                     com.hasanege.materialtv.navigation.Screen.Login.route
                 }
             }

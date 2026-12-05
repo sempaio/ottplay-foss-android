@@ -320,30 +320,48 @@ fun MaterialTVBottomNavBar(items: List<MainScreen>, currentItemRoute: String, on
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val isNarrow = configuration.screenWidthDp < 360
     
+    val starlinkCyan = MaterialTheme.colorScheme.primary
+    val starlinkMagenta = MaterialTheme.colorScheme.tertiary
+    val pillBorderBrush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+        colors = listOf(
+            starlinkCyan.copy(alpha = 0.55f),
+            MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f),
+            starlinkMagenta.copy(alpha = 0.55f)
+        )
+    )
+    
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = 8.dp, horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier
-                .shadow(6.dp, ExpressiveShapes.Full,
-                    ambientColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.3f),
-                    spotColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.2f))
+                .shadow(12.dp, ExpressiveShapes.Full,
+                    ambientColor = starlinkCyan.copy(alpha = 0.28f),
+                    spotColor = starlinkMagenta.copy(alpha = 0.24f))
                 .clip(ExpressiveShapes.Full)
-                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f))
+                .border(1.2.dp, pillBorderBrush, ExpressiveShapes.Full)
                 .height(64.dp)
-                .padding(horizontal = if (onlyIcons) 10.dp else 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (onlyIcons) 8.dp else 0.dp),
+                .padding(horizontal = if (onlyIcons) 8.dp else 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (onlyIcons) 6.dp else 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { screen ->
                 val isSelected = currentItemRoute == screen.route
+                val isSports = screen == MainScreen.Sports
+                val activeAccent = if (isSports) starlinkMagenta else starlinkCyan
+                val activeBg = if (isSports) {
+                    starlinkMagenta.copy(alpha = 0.22f)
+                } else {
+                    starlinkCyan.copy(alpha = 0.20f)
+                }
                 val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                 
                 val iconScale by androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (isSelected) 1.1f else 1f,
+                    targetValue = if (isSelected) 1.12f else 1f,
                     animationSpec = androidx.compose.animation.core.spring(
                         dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
                         stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
@@ -354,10 +372,10 @@ fun MaterialTVBottomNavBar(items: List<MainScreen>, currentItemRoute: String, on
                 if (onlyIcons) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(48.dp)
                             .clip(androidx.compose.foundation.shape.CircleShape)
                             .background(
-                                if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                                if (isSelected) activeBg
                                 else androidx.compose.ui.graphics.Color.Transparent
                             )
                             .clickable {
@@ -369,10 +387,10 @@ fun MaterialTVBottomNavBar(items: List<MainScreen>, currentItemRoute: String, on
                         Icon(
                             imageVector = screen.icon,
                             contentDescription = stringResource(screen.labelRes),
-                            tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer
+                            tint = if (isSelected) activeAccent
                                    else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
-                                .size(26.dp)
+                                .size(24.dp)
                                 .graphicsLayer {
                                     scaleX = iconScale
                                     scaleY = iconScale
@@ -390,15 +408,15 @@ fun MaterialTVBottomNavBar(items: List<MainScreen>, currentItemRoute: String, on
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                 onItemClick(screen) 
                             }
-                            .padding(horizontal = if (isNarrow) 8.dp else 12.dp, vertical = 2.dp)
+                            .padding(horizontal = if (isNarrow) 6.dp else 10.dp, vertical = 2.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .width(40.dp)
-                                .height(24.dp)
+                                .height(26.dp)
                                 .clip(ExpressiveShapes.Full)
                                 .background(
-                                    if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                                    if (isSelected) activeBg
                                     else androidx.compose.ui.graphics.Color.Transparent
                                 ),
                             contentAlignment = Alignment.Center
@@ -406,10 +424,10 @@ fun MaterialTVBottomNavBar(items: List<MainScreen>, currentItemRoute: String, on
                             Icon(
                                 imageVector = screen.icon,
                                 contentDescription = stringResource(screen.labelRes),
-                                tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer
+                                tint = if (isSelected) activeAccent
                                        else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
-                                    .size(18.dp)
+                                    .size(19.dp)
                                     .graphicsLayer {
                                         scaleX = iconScale
                                         scaleY = iconScale
@@ -422,7 +440,7 @@ fun MaterialTVBottomNavBar(items: List<MainScreen>, currentItemRoute: String, on
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 10.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer
+                            color = if (isSelected) activeAccent
                                    else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
                         )
