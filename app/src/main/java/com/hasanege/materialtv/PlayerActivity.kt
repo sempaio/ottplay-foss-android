@@ -192,6 +192,165 @@ class PlayerActivity : ComponentActivity() {
     private var liveEosRetryCount: Int = 0
     private var lastLiveStartTimeMs: Long = 0L
     private var abrDirectFallbackUrl: String? = null
+    private var showCastSheet by mutableStateOf(false)
+    private var castDevices by mutableStateOf<List<com.hasanege.materialtv.cast.DlnaDevice>>(emptyList())
+    private var activeCastDevice by mutableStateOf<com.hasanege.materialtv.cast.DlnaDevice?>(null)
+    private var isCastScanning by mutableStateOf(false)
+    private var isCastConnecting by mutableStateOf(false)
+    private var castStatusMessage by mutableStateOf("Conecte o celular e a TV ao mesmo Wi-Fi.")
+    private var dlnaDiscovery: com.hasanege.materialtv.cast.DlnaDiscovery? = null
+    private var dlnaTransport: com.hasanege.materialtv.cast.DlnaTransport? = null
+
+    private fun openCastPicker() {
+        if (dlnaDiscovery == null) {
+            dlnaDiscovery = com.hasanege.materialtv.cast.DlnaDiscovery(this)
+        }
+        if (dlnaTransport == null) {
+            dlnaTransport = com.hasanege.materialtv.cast.DlnaTransport(this)
+        }
+        showCastSheet = true
+        if (activeCastDevice == null) {
+            startCastDiscovery()
+        } else {
+            castStatusMessage = "Conectado em ${activeCastDevice?.friendlyName}"
+        }
+    }
+
+    private fun startCastDiscovery() {
+        val discovery = dlnaDiscovery ?: return
+        castDevices = emptyList()
+        isCastScanning = true
+        castStatusMessage = "Procurando TVs Samsung, LG e DLNA no mesmo Wi-Fi..."
+        val foundMap = LinkedHashMap<String, com.hasanege.materialtv.cast.DlnaDevice>()
+        discovery.start(object : com.hasanege.materialtv.cast.DlnaDiscovery.Listener {
+            override fun onStarted() {
+                isCastScanning = true
+            }
+
+            override fun onDevice(device: com.hasanege.materialtv.cast.DlnaDevice) {
+                foundMap[device.id] = device
+                castDevices = foundMap.values.toList()
+                if (!isCastConnecting) {
+                    castStatusMessage = "Escolha a TV para enviar o vídeo diretamente."
+                }
+            }
+
+            override fun onFinished(foundAnyDevice: Boolean) {
+                isCastScanning = false
+                if (!foundAnyDevice && !isCastConnecting) {
+                    castStatusMessage = "Nenhuma TV encontrada. Confira se o celular e a TV estão no mesmo Wi-Fi."
+                }
+            }
+
+            override fun onFailure(message: String) {
+                isCastScanning = false
+                if (!isCastConnecting) {
+                    castStatusMessage = message
+                }
+            }
+        })
+    }
+
+    private fun castToDevice(device: com.hasanege.materialtv.cast.DlnaDevice) {
+        val transport = dlnaTransport ?: return
+        val directUrl = currentUrl
+        if (directUrl.isNullOrBlank() || isDownloadedFile) {
+            castStatusMessage = "Este conteúdo precisa ser uma mídia online direta para enviar à TV sem passar pelo celular."
+            return
+        }
+        isCastConnecting = true
+        castStatusMessage = "Conectando a ${device.friendlyName}..."
+        val currentPos = playerEngine?.getCurrentPosition() ?: 0L
+        val mediaTitle = this@PlayerActivity.title ?: "STARLINK IPTV"
+        transport.transfer(
+            device = device,
+            streamUrl = directUrl,
+            title = mediaTitle,
+            positionMs = currentPos,
+            callback = object : com.hasanege.materialtv.cast.DlnaTransport.TransferCallback {
+                override fun onReady(remotePositionMs: Long) {
+                    isCastConnecting = false
+                    activeCastDevice = device
+                    dlnaDiscovery?.stop()
+                    playerEngine?.pause()
+                    showCastSheet = false
+                    android.widget.Toast.makeText(
+                        this@PlayerActivity,
+                        "Transmitindo direto na ${device.friendlyName}. Você pode usar o celular normalmente.",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+
+                override fun onFailure(message: String) {
+                    isCastConnecting = false
+                    castStatusMessage = message
+                }
+            }
+        )
+    }
+
+    @Composable
+    private fun CastSheetHost() {
+        if (!showCastSheet) return
+        com.hasanege.materialtv.ui.player.TvCastSheet(
+            devices = castDevices,
+            activeDevice = activeCastDevice,
+            isScanning = isCastScanning,
+            isConnecting = isCastConnecting,
+            statusMessage = castStatusMessage,
+            onSelectDevice = { device -> castToDevice(device) },
+            onRescan = { startCastDiscovery() },
+            onPauseRemote = {
+                val dev = activeCastDevice ?: return@TvCastSheet
+                dlnaTransport?.pause(dev, object : com.hasanege.materialtv.cast.DlnaTransport.ControlCallback {
+                    override fun onSuccess(remotePositionMs: Long) {
+                        castStatusMessage = "Pausado na ${dev.friendlyName}"
+                    }
+                    override fun onFailure(message: String) {
+                        castStatusMessage = message
+                    }
+                })
+            },
+            onResumeRemote = {
+                val dev = activeCastDevice ?: return@TvCastSheet
+                dlnaTransport?.resume(dev, object : com.hasanege.materialtv.cast.DlnaTransport.ControlCallback {
+                    override fun onSuccess(remotePositionMs: Long) {
+                        castStatusMessage = "Reproduzindo na ${dev.friendlyName}"
+                    }
+                    override fun onFailure(message: String) {
+                        castStatusMessage = message
+                    }
+                })
+            },
+            onStopRemote = {
+                val dev = activeCastDevice ?: return@TvCastSheet
+                val fallbackPos = playerEngine?.getCurrentPosition() ?: 0L
+                dlnaTransport?.disconnect(dev, fallbackPos, object : com.hasanege.materialtv.cast.DlnaTransport.ControlCallback {
+                    override fun onSuccess(remotePositionMs: Long) {
+                        activeCastDevice = null
+                        showCastSheet = false
+                        if (!isLiveStream && remotePositionMs > 0L) {
+                            playerEngine?.seekTo(remotePositionMs)
+                        }
+                        playerEngine?.play()
+                    }
+                    override fun onFailure(message: String) {
+                        activeCastDevice = null
+                        showCastSheet = false
+                        playerEngine?.play()
+                    }
+                })
+            },
+            onDismiss = {
+                dlnaDiscovery?.stop()
+                if (isCastConnecting) {
+                    dlnaTransport?.cancel()
+                    isCastConnecting = false
+                }
+                showCastSheet = false
+            }
+        )
+    }
 
     private fun resolveAbrLiveUrlIfAvailable(url: String, targetEngine: EngineType): String {
         if (!isLiveStream || isDownloadedFile || liveStreamId == -1 || targetEngine != EngineType.EXOPLAYER) {
@@ -397,9 +556,12 @@ class PlayerActivity : ComponentActivity() {
                                 tmdbId = intent.getStringExtra("TMDB_ID"),
                                 seasonNumber = intent.getIntExtra("SEASON", -1).takeIf { it > 0 },
                                 openSubtitlesRepository = openSubtitlesRepository,
-                                onEnterPip = { enterPipMode() }
+                                onEnterPip = { enterPipMode() },
+                                isCasting = activeCastDevice != null,
+                                onCastClick = if (!isDownloadedFile) ({ openCastPicker() }) else null
                             )
                         }
+                        CastSheetHost()
                         androidx.compose.material3.SnackbarHost(
                             hostState = snackbarHostState,
                             modifier = Modifier.align(Alignment.BottomCenter)
@@ -446,6 +608,8 @@ class PlayerActivity : ComponentActivity() {
                                 episodeNumber = intent.getIntExtra("EPISODE", -1).takeIf { it > 0 } ?: currentSeriesEpisode?.episodeNum?.toIntOrNull(),
                                 openSubtitlesRepository = openSubtitlesRepository,
                                 onEnterPip = { enterPipMode() },
+                                isCasting = activeCastDevice != null,
+                                onCastClick = { openCastPicker() },
                                 onShowEpg = {
                                     if (liveStreamId != -1) {
                                         showEpgSheet = true
@@ -453,6 +617,7 @@ class PlayerActivity : ComponentActivity() {
                                 }
                             )
                         }
+                        CastSheetHost()
                         androidx.compose.material3.SnackbarHost(
                             hostState = snackbarHostState,
                             modifier = Modifier.align(Alignment.BottomCenter)
@@ -619,8 +784,11 @@ class PlayerActivity : ComponentActivity() {
                             currentEpisode = currentSeriesEpisode,
                             onSelectEpisode = { episode -> playEpisode(episode) },
                             onEnterPip = { enterPipMode() },
+                            isCasting = activeCastDevice != null,
+                            onCastClick = { openCastPicker() },
                             contentType = activeContentType
                         )
+                        CastSheetHost()
                     } else {
                         Box(modifier = Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()
@@ -1538,6 +1706,10 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         try {
+            dlnaDiscovery?.close()
+            dlnaDiscovery = null
+            dlnaTransport?.close()
+            dlnaTransport = null
 
             
             // Unregister PiP action receiver

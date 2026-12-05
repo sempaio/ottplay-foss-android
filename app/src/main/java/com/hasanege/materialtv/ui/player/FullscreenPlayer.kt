@@ -92,6 +92,8 @@ fun FullscreenPlayer(
     currentEpisode: com.hasanege.materialtv.model.Episode? = null,
     onSelectEpisode: ((com.hasanege.materialtv.model.Episode) -> Unit)? = null,
     onEnterPip: (() -> Unit)? = null,
+    isCasting: Boolean = false,
+    onCastClick: (() -> Unit)? = null,
     contentType: com.hasanege.materialtv.model.PlaybackContentType = when {
         isLiveStream -> com.hasanege.materialtv.model.PlaybackContentType.LIVE_TV
         currentEpisode != null || !episodes.isNullOrEmpty() || onSelectEpisode != null -> com.hasanege.materialtv.model.PlaybackContentType.SERIES
@@ -458,11 +460,26 @@ fun FullscreenPlayer(
                                   }
                               }
 
+                             // Cast para TV (Samsung, LG, DLNA - direto sem passar pelo celular)
+                             if (onCastClick != null) {
+                                 IconButton(onClick = { onCastClick() }) {
+                                     Icon(
+                                         imageVector = if (isCasting) {
+                                             Icons.Default.CastConnected
+                                         } else {
+                                             Icons.Default.Cast
+                                         },
+                                         contentDescription = "Transmitir para TV",
+                                         tint = if (isCasting) MaterialTheme.colorScheme.primary else Color.White
+                                     )
+                                 }
+                             }
+
                              // PiP Button
                              IconButton(onClick = { onEnterPip?.invoke() }) {
                                  Icon(
                                      imageVector = Icons.Default.PictureInPictureAlt,
-                                     contentDescription = "Resim İçinde Resim (PiP)",
+                                     contentDescription = "Miniplayer (PiP)",
                                      tint = Color.White
                                  )
                              }
