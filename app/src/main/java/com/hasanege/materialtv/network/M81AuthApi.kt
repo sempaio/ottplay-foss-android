@@ -2,7 +2,10 @@ package com.hasanege.materialtv.network
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.Path
 import retrofit2.http.POST
 
 object M81Panel {
@@ -49,4 +52,11 @@ interface M81AuthApi {
 
     @POST("app/auth/logout")
     suspend fun logout(@Body request: M81SessionRequest): Map<String, Boolean>
+
+    @GET("app/playback/{kind}/{streamId}.{extension}")
+    suspend fun resolvePlayback(
+        @Path("kind") kind: String,
+        @Path("streamId") streamId: Int,
+        @Path("extension") extension: String
+    ): Response<Unit>
 }
