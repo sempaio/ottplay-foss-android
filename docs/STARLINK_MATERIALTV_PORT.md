@@ -115,3 +115,11 @@ Criar um aplicativo Android independente chamado **STARLINK IPTV**, usando o pro
 - As alterações do painel estão no PR em rascunho `#66` (`feat/android-session-auth`). Ainda não houve merge em `main`, implantação ou alteração em produção.
 - O APK Android STARLINK ainda aguarda conclusão da compilação com a integração M81. A execução de build usada para validar a atualização do cliente seguro está em curso; não há APK final confirmado neste registro.
 - Permanece pendente validar login, EPG, capas, sinopses, troca de canais e reprodução longa em aparelho Android real, depois que o painel receber o PR aprovado e implantado.
+
+
+## Identidade de instalação Android — 2026-12-05
+- O `applicationId` foi separado do identificador original MaterialTV para que a instalação STARLINK não substitua o aplicativo de origem no mesmo aparelho.
+- Identificador do aplicativo: `com.sempaio.starlinkiptv`.
+- Versão inicial STARLINK: `0.1.0`, código de versão `1`.
+- O `namespace` Kotlin continua `com.hasanege.materialtv` temporariamente para preservar imports, componentes e a arquitetura herdada durante a adaptação. Isso não altera o nome exibido do app nem o identificador de instalação.
+- Uma nova compilação é necessária para validar o identificador separado antes de entregar o APK.
