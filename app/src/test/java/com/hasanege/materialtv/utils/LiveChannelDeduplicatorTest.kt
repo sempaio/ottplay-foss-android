@@ -84,4 +84,23 @@ class LiveChannelDeduplicatorTest {
 
         assertEquals(2, result.size)
     }
+
+    @Test
+    fun deduplicate_inheritsLogoFromVariantAndCollapsesAEGroup() {
+        val raw = listOf(
+            ch(1, "A&E", "movies"),
+            ch(2, "A&E FHD", "movies"),
+            ch(3, "A&E FHD H.265", "movies", icon = "https://img/ae.png", epg = "ae.br"),
+            ch(4, "A&E HD", "movies"),
+            ch(5, "A&E HD ¹", "movies"),
+            ch(6, "A&E HD ²", "movies")
+        )
+
+        val result = LiveChannelDeduplicator.deduplicateWithVariants(raw)
+
+        assertEquals(1, result.primaryStreams.size)
+        assertEquals("https://img/ae.png", result.primaryStreams.first().streamIcon)
+        assertEquals("ae.br", result.primaryStreams.first().epgChannelId)
+        assertEquals(6, result.variantsByPrimaryId[result.primaryStreams.first().streamId]?.size)
+    }
 }

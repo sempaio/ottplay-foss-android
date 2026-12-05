@@ -41,18 +41,22 @@ class CatalogSyncManager @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
 
     suspend fun syncIfNeeded(profileId: String, username: String, password: String, forceSync: Boolean = false) = withContext(Dispatchers.IO) {
-        val liveV3Sync = syncMetaDao.getSyncMeta(profileId, "content_LIVE_v3")
-        if (liveV3Sync == null) {
-            syncLiveStreams(profileId, username, password)
-            syncMetaDao.updateSyncMeta(
-                SyncMetaEntity(
-                    profileId = profileId,
-                    syncScope = "content_LIVE_v3",
-                    lastSyncAt = System.currentTimeMillis(),
-                    lastSyncStatus = "SUCCESS",
-                    itemCount = 0
+        val liveV4Sync = syncMetaDao.getSyncMeta(profileId, "content_LIVE_v4")
+        if (liveV4Sync == null) {
+            val ok = syncLiveStreams(profileId, username, password)
+            if (ok) {
+                syncMetaDao.updateSyncMeta(
+                    SyncMetaEntity(
+                        profileId = profileId,
+                        syncScope = "content_LIVE_v4",
+                        lastSyncAt = System.currentTimeMillis(),
+                        lastSyncStatus = "SUCCESS",
+                        itemCount = 0
+                    )
                 )
-            )
+            } else {
+                deduplicateCachedLiveChannels(profileId)
+            }
         } else {
             com.hasanege.materialtv.utils.LiveChannelVariantRegistry.load(appContext)
             deduplicateCachedLiveChannels(profileId)
@@ -144,11 +148,11 @@ class CatalogSyncManager @Inject constructor(
         }
     }
 
-    private suspend fun syncLiveStreams(profileId: String, username: String, password: String) {
-        val service = apiService ?: return
-        try {
+    private suspend fun syncLiveStreams(profileId: String, username: String, password: String): Boolean {
+        val service = apiService ?: return false
+        return try {
             val response = service.getLiveStreams(username, password, categoryId = null)
-            if (response is JsonNull || (response is JsonArray && response.isEmpty())) return
+            if (response is JsonNull || (response is JsonArray && response.isEmpty())) return false
             val dtos = json.decodeFromJsonElement(ListSerializer(LiveStream.serializer()), response)
             val dedupResult = com.hasanege.materialtv.utils.LiveChannelDeduplicator.deduplicateWithVariants(dtos)
             com.hasanege.materialtv.utils.LiveChannelVariantRegistry.updateAll(
@@ -158,11 +162,14 @@ class CatalogSyncManager @Inject constructor(
 
             val incoming = dedupResult.primaryStreams.map { it.toContentEntity(profileId, it.categoryId ?: "") }
             applyContentDiff(ContentType.LIVE, profileId, incoming)
+            true
         } catch (e: retrofit2.HttpException) {
             if (e.code() == 401 || e.code() == 403) throw e
             e.printStackTrace()
+            false
         } catch (e: Exception) {
             e.printStackTrace()
+            false
         }
     }
 
@@ -170,6 +177,7 @@ class CatalogSyncManager @Inject constructor(
         try {
             val cached = contentDao.getAllOnce(ContentType.LIVE, profileId)
             if (cached.size <= 1) return
+            val byId = cached.associateBy { it.streamId }
             val asLiveStreams = cached.map { entity ->
                 LiveStream(
                     streamId = entity.streamId.toIntOrNull(),
@@ -179,13 +187,21 @@ class CatalogSyncManager @Inject constructor(
                     categoryId = entity.categoryId
                 )
             }
-            val keptIds = com.hasanege.materialtv.utils.LiveChannelDeduplicator
-                .deduplicate(asLiveStreams)
-                .mapNotNull { it.streamId?.toString() }
-                .toSet()
+            val deduped = com.hasanege.materialtv.utils.LiveChannelDeduplicator.deduplicate(asLiveStreams)
+            val keptIds = deduped.mapNotNull { it.streamId?.toString() }.toSet()
             val redundantIds = cached.map { it.streamId }.filter { it !in keptIds }
-            if (redundantIds.isNotEmpty()) {
+            val iconUpdates = deduped.mapNotNull { s ->
+                val sid = s.streamId?.toString() ?: return@mapNotNull null
+                val orig = byId[sid] ?: return@mapNotNull null
+                if (orig.posterUrl.isNullOrBlank() && !s.streamIcon.isNullOrBlank()) {
+                    orig.copy(posterUrl = s.streamIcon)
+                } else null
+            }
+            if (redundantIds.isNotEmpty() || iconUpdates.isNotEmpty()) {
                 database.withTransaction {
+                    if (iconUpdates.isNotEmpty()) {
+                        contentDao.upsertAll(iconUpdates)
+                    }
                     redundantIds.chunked(500).forEach { chunk ->
                         contentDao.deleteByIds(chunk, ContentType.LIVE, profileId)
                     }

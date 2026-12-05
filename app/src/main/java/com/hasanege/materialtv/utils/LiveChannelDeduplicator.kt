@@ -72,9 +72,11 @@ object LiveChannelDeduplicator {
         if (name.isNullOrBlank()) return ""
         val decomposed = Normalizer.normalize(name, Normalizer.Form.NFD)
             .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace(Regex("[\\u00A0\\p{Z}]+"), " ")
             .replace("¹", " ")
             .replace("²", " ")
             .replace("³", " ")
+            .replace("⁴", " ")
             .replace("*", " ")
             .lowercase()
             .replace(Regex("[|\\-–—:_]+"), " ")
@@ -148,7 +150,15 @@ object LiveChannelDeduplicator {
         val variantsMap = LinkedHashMap<Int, List<LiveChannelVariant>>()
 
         for (group in groups.values) {
-            val primary = group.maxByOrNull { qualityScore(it) } ?: group.first()
+            val rawPrimary = group.maxByOrNull { qualityScore(it) } ?: group.first()
+            val bestIcon = rawPrimary.streamIcon?.takeIf { it.isNotBlank() }
+                ?: group.firstNotNullOfOrNull { it.streamIcon?.takeIf { u -> u.isNotBlank() } }
+            val bestEpg = rawPrimary.epgChannelId?.takeIf { it.isNotBlank() }
+                ?: group.firstNotNullOfOrNull { it.epgChannelId?.takeIf { e -> e.isNotBlank() } }
+            val primary = rawPrimary.copy(
+                streamIcon = bestIcon ?: rawPrimary.streamIcon,
+                epgChannelId = bestEpg ?: rawPrimary.epgChannelId
+            )
             primaries.add(primary)
             val primaryId = primary.streamId ?: continue
             if (group.size > 1) {
