@@ -1,7 +1,66 @@
 package com.hasanege.materialtv.utils
 
+import android.content.Context
 import com.hasanege.materialtv.model.LiveStream
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
 import java.text.Normalizer
+import java.util.concurrent.ConcurrentHashMap
+
+@Serializable
+data class LiveChannelVariant(
+    val streamId: Int,
+    val name: String,
+    val qualityLabel: String
+)
+
+data class LiveDeduplicationResult(
+    val primaryStreams: List<LiveStream>,
+    val variantsByPrimaryId: Map<Int, List<LiveChannelVariant>>
+)
+
+object LiveChannelVariantRegistry {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val variantsMap = ConcurrentHashMap<Int, List<LiveChannelVariant>>()
+    private const val FILE_NAME = "live_variants_v1.json"
+
+    fun updateAll(newMap: Map<Int, List<LiveChannelVariant>>, context: Context? = null) {
+        variantsMap.clear()
+        variantsMap.putAll(newMap)
+        if (context != null) {
+            runCatching {
+                val stringKeyed = newMap.mapKeys { it.key.toString() }
+                File(context.filesDir, FILE_NAME).writeText(json.encodeToString(stringKeyed))
+            }
+        }
+    }
+
+    fun load(context: Context) {
+        if (variantsMap.isNotEmpty()) return
+        runCatching {
+            val file = File(context.filesDir, FILE_NAME)
+            if (!file.exists()) return
+            val decoded = json.decodeFromString<Map<String, List<LiveChannelVariant>>>(file.readText())
+            decoded.forEach { (k, v) ->
+                k.toIntOrNull()?.let { variantsMap[it] = v }
+            }
+        }
+    }
+
+    fun getVariants(primaryStreamId: Int): List<LiveChannelVariant> {
+        return variantsMap[primaryStreamId].orEmpty()
+    }
+
+    fun nextFallbackVariant(primaryStreamId: Int, currentStreamId: Int): LiveChannelVariant? {
+        val variants = variantsMap[primaryStreamId] ?: return null
+        if (variants.size <= 1) return null
+        val currentIdx = variants.indexOfFirst { it.streamId == currentStreamId }
+        val nextIdx = if (currentIdx < 0) 1 else currentIdx + 1
+        return variants.getOrNull(nextIdx)
+    }
+}
 
 object LiveChannelDeduplicator {
 
@@ -25,13 +84,23 @@ object LiveChannelDeduplicator {
         return stripped.ifBlank { decomposed }
     }
 
+    internal fun qualityLabel(name: String?): String {
+        val n = (name ?: "").lowercase()
+        val isHevc = n.contains("h.265") || n.contains("h265") || n.contains("hevc")
+        return when {
+            n.contains("4k") || n.contains("uhd") -> if (isHevc) "4K H.265" else "4K"
+            n.contains("fhd") || n.contains("full hd") -> if (isHevc) "FHD H.265" else "FHD"
+            Regex("""\bhd\b""").containsMatchIn(n) -> if (isHevc) "HD H.265" else "HD"
+            Regex("""\bsd\b""").containsMatchIn(n) -> "SD"
+            else -> "Padrão"
+        }
+    }
+
     internal fun qualityScore(stream: LiveStream): Int {
         val name = (stream.name ?: "").lowercase()
         var score = 0
         if (!stream.streamIcon.isNullOrBlank()) score += 50
         if (!stream.epgChannelId.isNullOrBlank()) score += 40
-        // Prefer standard H.264 FHD/HD over H.265/HEVC for broader hardware compatibility,
-        // while still ranking FHD/HD above bare SD.
         val isHevc = name.contains("h.265") || name.contains("h265") || name.contains("hevc")
         score += when {
             name.contains("fhd") || name.contains("full hd") -> if (isHevc) 25 else 35
@@ -44,27 +113,69 @@ object LiveChannelDeduplicator {
     }
 
     /**
-     * Remove canais duplicados (mesmo nome exato ou variantes de resolução SD/HD/FHD/H.265)
-     * dentro da mesma categoria, preservando a melhor entrada (com logo, EPG e melhor compatibilidade)
-     * e mantendo a ordem original do catálogo.
+     * Ordem de failover automático quando a conexão trava:
+     * FHD -> HD -> Padrão -> SD -> H.265 (prioriza reduzir bitrate mantendo estabilidade).
      */
-    fun deduplicate(streams: List<LiveStream>): List<LiveStream> {
-        if (streams.size <= 1) return streams
+    private fun fallbackRank(stream: LiveStream): Int {
+        val name = (stream.name ?: "").lowercase()
+        val isHevc = name.contains("h.265") || name.contains("h265") || name.contains("hevc")
+        return when {
+            (name.contains("fhd") || name.contains("full hd")) && !isHevc -> 1
+            Regex("""\bhd\b""").containsMatchIn(name) && !isHevc -> 2
+            Regex("""\bsd\b""").containsMatchIn(name) -> 3
+            !isHevc && !name.contains("4k") && !name.contains("uhd") -> 4
+            name.contains("4k") || name.contains("uhd") -> 5
+            else -> 6
+        }
+    }
 
-        val bestByCategoryAndBase = LinkedHashMap<Pair<String, String>, LiveStream>()
+    fun deduplicateWithVariants(streams: List<LiveStream>): LiveDeduplicationResult {
+        if (streams.isEmpty()) return LiveDeduplicationResult(emptyList(), emptyMap())
+
+        val groups = LinkedHashMap<Pair<String, String>, MutableList<LiveStream>>()
         for (stream in streams) {
             val catKey = (stream.categoryId ?: "").trim()
             val baseKey = baseChannelKey(stream.name)
-            if (baseKey.isBlank()) {
-                bestByCategoryAndBase[catKey to "id:${stream.streamId}"] = stream
-                continue
+            val key = if (baseKey.isBlank()) {
+                catKey to "id:${stream.streamId}"
+            } else {
+                catKey to baseKey
             }
-            val key = catKey to baseKey
-            val existing = bestByCategoryAndBase[key]
-            if (existing == null || qualityScore(stream) > qualityScore(existing)) {
-                bestByCategoryAndBase[key] = stream
+            groups.getOrPut(key) { mutableListOf() }.add(stream)
+        }
+
+        val primaries = mutableListOf<LiveStream>()
+        val variantsMap = LinkedHashMap<Int, List<LiveChannelVariant>>()
+
+        for (group in groups.values) {
+            val primary = group.maxByOrNull { qualityScore(it) } ?: group.first()
+            primaries.add(primary)
+            val primaryId = primary.streamId ?: continue
+            if (group.size > 1) {
+                val ordered = buildList {
+                    add(primary)
+                    addAll(
+                        group.filter { it.streamId != primaryId }
+                            .distinctBy { it.streamId }
+                            .sortedBy { fallbackRank(it) }
+                    )
+                }.mapNotNull { s ->
+                    val sid = s.streamId ?: return@mapNotNull null
+                    LiveChannelVariant(
+                        streamId = sid,
+                        name = s.name ?: "Canal",
+                        qualityLabel = qualityLabel(s.name)
+                    )
+                }
+                if (ordered.size > 1) {
+                    variantsMap[primaryId] = ordered
+                }
             }
         }
-        return bestByCategoryAndBase.values.toList()
+        return LiveDeduplicationResult(primaries, variantsMap)
+    }
+
+    fun deduplicate(streams: List<LiveStream>): List<LiveStream> {
+        return deduplicateWithVariants(streams).primaryStreams
     }
 }

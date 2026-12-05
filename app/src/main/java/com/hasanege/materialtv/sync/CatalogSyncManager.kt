@@ -29,6 +29,7 @@ import javax.inject.Singleton
 
 @Singleton
 class CatalogSyncManager @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val database: AppDatabase,
     private val categoryDao: CategoryDao,
     private val contentDao: ContentDao,
@@ -40,21 +41,20 @@ class CatalogSyncManager @Inject constructor(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true }
 
     suspend fun syncIfNeeded(profileId: String, username: String, password: String, forceSync: Boolean = false) = withContext(Dispatchers.IO) {
-        // Garante que canais numerados (ex.: Premiere 1..8, ESPN 1..4) sejam restaurados
-        // se o cache anterior usou uma versão antiga da deduplicação.
-        val liveV2Sync = syncMetaDao.getSyncMeta(profileId, "content_LIVE_v2")
-        if (liveV2Sync == null) {
+        val liveV3Sync = syncMetaDao.getSyncMeta(profileId, "content_LIVE_v3")
+        if (liveV3Sync == null) {
             syncLiveStreams(profileId, username, password)
             syncMetaDao.updateSyncMeta(
                 SyncMetaEntity(
                     profileId = profileId,
-                    syncScope = "content_LIVE_v2",
+                    syncScope = "content_LIVE_v3",
                     lastSyncAt = System.currentTimeMillis(),
                     lastSyncStatus = "SUCCESS",
                     itemCount = 0
                 )
             )
         } else {
+            com.hasanege.materialtv.utils.LiveChannelVariantRegistry.load(appContext)
             deduplicateCachedLiveChannels(profileId)
         }
 
@@ -150,9 +150,13 @@ class CatalogSyncManager @Inject constructor(
             val response = service.getLiveStreams(username, password, categoryId = null)
             if (response is JsonNull || (response is JsonArray && response.isEmpty())) return
             val dtos = json.decodeFromJsonElement(ListSerializer(LiveStream.serializer()), response)
-            val deduplicated = com.hasanege.materialtv.utils.LiveChannelDeduplicator.deduplicate(dtos)
+            val dedupResult = com.hasanege.materialtv.utils.LiveChannelDeduplicator.deduplicateWithVariants(dtos)
+            com.hasanege.materialtv.utils.LiveChannelVariantRegistry.updateAll(
+                dedupResult.variantsByPrimaryId,
+                appContext
+            )
 
-            val incoming = deduplicated.map { it.toContentEntity(profileId, it.categoryId ?: "") }
+            val incoming = dedupResult.primaryStreams.map { it.toContentEntity(profileId, it.categoryId ?: "") }
             applyContentDiff(ContentType.LIVE, profileId, incoming)
         } catch (e: retrofit2.HttpException) {
             if (e.code() == 401 || e.code() == 403) throw e

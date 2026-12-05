@@ -54,6 +54,26 @@ class LiveChannelDeduplicatorTest {
     }
 
     @Test
+    fun deduplicateWithVariants_ordersFhdToHdToSdFallbackCleanly() {
+        val raw = listOf(
+            ch(101, "SPORTV FHD", "sports", icon = "https://img/sportv.png"),
+            ch(102, "SPORTV HD", "sports", icon = "https://img/sportv.png"),
+            ch(103, "SPORTV SD", "sports"),
+            ch(104, "SPORTV FHD H.265", "sports")
+        )
+
+        val result = LiveChannelDeduplicator.deduplicateWithVariants(raw)
+        assertEquals(1, result.primaryStreams.size)
+        assertEquals(101, result.primaryStreams.first().streamId)
+
+        LiveChannelVariantRegistry.updateAll(result.variantsByPrimaryId)
+        val firstFallback = LiveChannelVariantRegistry.nextFallbackVariant(101, 101)
+        val secondFallback = LiveChannelVariantRegistry.nextFallbackVariant(101, firstFallback!!.streamId)
+        assertEquals(102, firstFallback.streamId) // FHD -> HD
+        assertEquals(103, secondFallback!!.streamId) // HD -> SD
+    }
+
+    @Test
     fun deduplicate_keepsDistinctChannelsAcrossDifferentCategories() {
         val raw = listOf(
             ch(10, "ESPN FHD", "sports"),

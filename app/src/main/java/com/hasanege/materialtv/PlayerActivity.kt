@@ -187,6 +187,43 @@ class PlayerActivity : ComponentActivity() {
     private var isLiveStream: Boolean = false
     private var isDownloadedFile: Boolean = false
     private var hasTriedVlcToExoFallback: Boolean = false
+    private var activeLiveVariantStreamId: Int = -1
+    private var liveStallWatchdogJob: kotlinx.coroutines.Job? = null
+
+    private fun tryNextLiveVariant(reason: String): Boolean {
+        if (liveStreamId == -1) return false
+        com.hasanege.materialtv.utils.LiveChannelVariantRegistry.load(this@PlayerActivity)
+        val currentId = if (activeLiveVariantStreamId != -1) activeLiveVariantStreamId else liveStreamId
+        val next = com.hasanege.materialtv.utils.LiveChannelVariantRegistry.nextFallbackVariant(liveStreamId, currentId)
+            ?: return false
+        activeLiveVariantStreamId = next.streamId
+        liveStallWatchdogJob?.cancel()
+        android.util.Log.w("PlayerActivity", "Failover automático de canal ao vivo: $currentId -> ${next.streamId} (${next.name})")
+        android.widget.Toast.makeText(
+            this@PlayerActivity,
+            "$reason — alternando para ${next.name} (${next.qualityLabel})",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+        val nextUrl = if (com.hasanege.materialtv.network.SessionManager.loginType == com.hasanege.materialtv.network.SessionManager.LoginType.M3U) {
+            com.hasanege.materialtv.data.M3uRepository.getStreamUrl(next.streamId) ?: return false
+        } else {
+            com.hasanege.materialtv.network.SessionManager.buildStreamUrl("live", next.streamId, "ts")
+        }
+        initializePlayer(nextUrl, 0L)
+        return true
+    }
+
+    private fun scheduleLiveStallWatchdog() {
+        if (liveStreamId == -1) return
+        liveStallWatchdogJob?.cancel()
+        liveStallWatchdogJob = lifecycleScope.launch {
+            kotlinx.coroutines.delay(9000L)
+            val playing = playerEngine?.isPlaying() == true
+            if (!playing && !isFinishing && !isDestroyed) {
+                tryNextLiveVariant("Conexão lenta")
+            }
+        }
+    }
     private var streamId: Int = -1
     private var uri: String? = null
     private var originalUrl: String? = null
@@ -974,6 +1011,9 @@ class PlayerActivity : ComponentActivity() {
         newEngine.apply {
             setSubtitleSize("Normal")
             setOnErrorCallback { error ->
+                 if (liveStreamId != -1 && tryNextLiveVariant("Canal instável")) {
+                     return@setOnErrorCallback
+                 }
                  if (engineType == EngineType.EXOPLAYER) {
                      lifecycleScope.launch {
                          val pref = settingsRepo.defaultPlayerPreference.first()
@@ -1009,8 +1049,15 @@ class PlayerActivity : ComponentActivity() {
             
             prepare(prepareUrl, position)
             
-            // Update PiP actions when playback state changes
+            // Update PiP actions when playback state changes & watch live stalls
             setOnPlaybackStateChanged { isPlaying ->
+                if (liveStreamId != -1) {
+                    if (isPlaying) {
+                        liveStallWatchdogJob?.cancel()
+                    } else {
+                        scheduleLiveStallWatchdog()
+                    }
+                }
                 if (isInPipMode) {
                     updatePipActions()
                 }
@@ -1025,6 +1072,9 @@ class PlayerActivity : ComponentActivity() {
             }
             
             play()
+            if (liveStreamId != -1) {
+                scheduleLiveStallWatchdog()
+            }
         }
         playerEngine = newEngine
         
