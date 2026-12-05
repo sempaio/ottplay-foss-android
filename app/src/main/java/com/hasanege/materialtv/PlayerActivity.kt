@@ -276,7 +276,7 @@ class PlayerActivity : ComponentActivity() {
 
         // Indirilmis icerik (yerel dosya) aciliyorsa, ayara gore VLC zorla
         val currentUri = uri
-        if (currentUri != null && useVlcForDownloads) {
+        if (isDownloadedFile && currentUri != null && useVlcForDownloads) {
             engineType = EngineType.VLC
         }
 
