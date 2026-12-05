@@ -423,6 +423,13 @@ class SportsRepository @Inject constructor() {
         "three point %" -> "Bolas de 3 pts %"
         "rebounds per game" -> "Rebotes por jogo"
         "assists per game" -> "Assistências por jogo"
+        "goal difference" -> "Saldo de gols"
+        "total goals" -> "Gols marcados"
+        "goals against" -> "Gols sofridos"
+        "assists" -> "Assistências"
+        "wins" -> "Vitórias"
+        "draws" -> "Empates"
+        "losses" -> "Derrotas"
         else -> raw
     }
 

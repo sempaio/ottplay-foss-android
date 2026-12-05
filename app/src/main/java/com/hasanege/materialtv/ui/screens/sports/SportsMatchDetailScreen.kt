@@ -118,14 +118,59 @@ fun SportsMatchDetailScreen(
                 )
             }
 
-            // 2. BOTÕES DE AÇÃO: LEMBRAR-ME + SEGUIR TIMES
+            // 2. BOTÕES DE AÇÃO: ASSISTIR + LEMBRAR-ME + SEGUIR TIMES
             item {
+                val primaryChannel = event.matchedChannels.firstOrNull()
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    // Botão principal de Assistir sempre visível no topo
+                    Surface(
+                        onClick = {
+                            if (primaryChannel != null && event.matchedChannels.size == 1) {
+                                onPlayChannel(primaryChannel)
+                            } else {
+                                selectedTab = MatchDetailTab.CHANNELS
+                            }
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        color = accentCyan,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = Color(0xFF04101C),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    primaryChannel != null && event.matchedChannels.size == 1 ->
+                                        "Assistir · ${primaryChannel.name ?: "Ao Vivo"}"
+                                    event.matchedChannels.size > 1 ->
+                                        "Assistir ao vivo (${event.matchedChannels.size} canais)"
+                                    else -> "Assistir · Ver canais esportivos"
+                                },
+                                color = Color(0xFF04101C),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
                     if (!event.isCompleted) {
                         Surface(
                             onClick = onToggleRemind,
@@ -370,8 +415,10 @@ private fun MatchHeroHeader(
     val hasScore = event.isLive || event.isCompleted
     val statusBadge = when {
         event.isLive -> "AO VIVO · ${event.statusText.ifBlank { "Em andamento" }}"
-        event.isCompleted -> event.statusText.ifBlank { "Encerrado" }
-        else -> formatDetailDateBr(event.startTimeIso) ?: event.statusText.ifBlank { "Em breve" }
+        event.isCompleted -> "Encerrado"
+        else -> formatDetailDateBr(event.startTimeIso)
+            ?: event.statusText.takeIf { it.isNotBlank() && !it.equals("Scheduled", ignoreCase = true) }
+            ?: "Agendado"
     }
 
     Box(
