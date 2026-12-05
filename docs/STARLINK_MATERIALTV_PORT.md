@@ -75,3 +75,12 @@ Criar um aplicativo Android independente chamado **STARLINK IPTV**, usando o pro
 - A ferramenta GitHub disponível nesta execução lê arquivos e grava commits, mas não oferece operação de fork nem transferência de arquivo ZIP/binário de repositório. O ambiente de execução também não conseguiu clonar o GitHub. Por isso, a importação integral do código-fonte ainda não foi realizada; não foi criado APK nem declarada compilação.
 - O repositório privado do painel M81 continua sem leitura de conteúdo pelo conector. A integração não pode ser implementada com segurança até o contrato real do painel estar acessível.
 - Próximo passo técnico bloqueante: habilitar acesso de leitura do GitHub App ao repositório privado M81 e disponibilizar um caminho de importação integral do repositório MaterialTV (fork no GitHub ou clone em ambiente com acesso ao GitHub).
+
+
+## Registro de execução — automação de importação (2026-12-04)
+- Criado o workflow `.github/workflows/import-materialtv.yml` na branch `feat/starlink-materialtv-android`.
+- O workflow está preparado para clonar o repositório público MaterialTV, copiar a árvore original para a branch de trabalho sem alterar `main`, registrar um commit de importação e executar `assembleDebug` com Java 17 e Android SDK 36.
+- Commit que adicionou o workflow: `69f51788cd58ff5d50e13de8546589d860b649c0`.
+- Verificação após o commit: a API de Actions retornou zero execuções para esse commit e zero execuções listadas na branch. A tentativa de iniciar a execução pelo navegador conectado foi bloqueada por falta de créditos do serviço de automação.
+- Portanto, o workflow foi criado, mas **a importação ainda não foi executada**, nenhum APK foi produzido e nenhum teste de compilação foi realizado.
+- Para continuar, é necessário iniciar manualmente o workflow na aba Actions do GitHub (workflow_dispatch) ou disponibilizar um runner/ambiente com acesso ao GitHub. Após a execução, verificar o log, o commit de importação e o artefato APK antes de prosseguir com a adaptação STARLINK.
