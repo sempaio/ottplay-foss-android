@@ -160,7 +160,6 @@ fun SettingsScreen(onBackClick: () -> Unit) {
     val defaultPlayer by viewModel.defaultPlayer.collectAsState()
     val statsForNerds by viewModel.statsForNerds.collectAsState()
     val autoRetryFailedDownloads by viewModel.autoRetryFailedDownloads.collectAsState()
-    val language by viewModel.language.collectAsState()
     val autoRestartOnSpeedDrop by viewModel.autoRestartOnSpeedDrop.collectAsState()
     val downloadNotificationsEnabled by viewModel.downloadNotificationsEnabled.collectAsState()
     val autoPlayNextEpisode by viewModel.autoPlayNextEpisode.collectAsState()
@@ -168,7 +167,6 @@ fun SettingsScreen(onBackClick: () -> Unit) {
     
     var showDefaultPlayerDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
-    var showLanguageDialog by remember { mutableStateOf(false) }
     var showClearSearchHistoryDialog by remember { mutableStateOf(false) }
     
     val themeMode by viewModel.themeMode.collectAsState()
@@ -211,75 +209,6 @@ fun SettingsScreen(onBackClick: () -> Unit) {
         )
     }
 
-    if (showLanguageDialog) {
-        val systemLanguageLabel = stringResource(R.string.settings_language_option_system)
-        val englishLanguageLabel = stringResource(R.string.settings_language_option_english)
-        val turkishLanguageLabel = stringResource(R.string.settings_language_option_turkish)
-        val spanishLanguageLabel = stringResource(R.string.settings_language_option_spanish)
-        val germanLanguageLabel = stringResource(R.string.settings_language_option_german)
-        val frenchLanguageLabel = stringResource(R.string.settings_language_option_french)
-        val portugueseLanguageLabel = stringResource(R.string.settings_language_option_portuguese)
-        val russianLanguageLabel = stringResource(R.string.settings_language_option_russian)
-        val chineseLanguageLabel = stringResource(R.string.settings_language_option_chinese)
-        val urduLanguageLabel = stringResource(R.string.settings_language_option_urdu)
-        val japaneseLanguageLabel = stringResource(R.string.settings_language_option_japanese)
-        val arabicLanguageLabel = stringResource(R.string.settings_language_option_arabic)
-
-        val options = listOf(
-            systemLanguageLabel, 
-            englishLanguageLabel, 
-            turkishLanguageLabel,
-            spanishLanguageLabel,
-            germanLanguageLabel,
-            frenchLanguageLabel,
-            portugueseLanguageLabel,
-            russianLanguageLabel,
-            chineseLanguageLabel,
-            urduLanguageLabel,
-            japaneseLanguageLabel,
-            arabicLanguageLabel
-        )
-        val currentLabel = when (language) {
-            "en" -> englishLanguageLabel
-            "tr" -> turkishLanguageLabel
-            "es" -> spanishLanguageLabel
-            "de" -> germanLanguageLabel
-            "fr" -> frenchLanguageLabel
-            "pt" -> portugueseLanguageLabel
-            "ru" -> russianLanguageLabel
-            "zh" -> chineseLanguageLabel
-            "ur" -> urduLanguageLabel
-            "ja" -> japaneseLanguageLabel
-            "ar" -> arabicLanguageLabel
-            else -> systemLanguageLabel
-        }
-        ExpressiveSelectionDialog(
-            title = stringResource(R.string.settings_language_dialog_title),
-            options = options,
-            currentValue = currentLabel,
-            onDismiss = { showLanguageDialog = false },
-            onSelect = { selected ->
-                val code = when (selected) {
-                    englishLanguageLabel -> "en"
-                    turkishLanguageLabel -> "tr"
-                    spanishLanguageLabel -> "es"
-                    germanLanguageLabel -> "de"
-                    frenchLanguageLabel -> "fr"
-                    portugueseLanguageLabel -> "pt"
-                    russianLanguageLabel -> "ru"
-                    chineseLanguageLabel -> "zh"
-                    urduLanguageLabel -> "ur"
-                    japaneseLanguageLabel -> "ja"
-                    arabicLanguageLabel -> "ar"
-                    else -> "system"
-                }
-                viewModel.setLanguage(code)
-                showLanguageDialog = false
-            }
-        )
-    }
-
-    
     if (showDefaultPlayerDialog) {
         val exoplayerLabel = stringResource(R.string.settings_exoplayer)
         val vlcLabel = stringResource(R.string.settings_vlc)
@@ -1325,25 +1254,8 @@ fun SettingsScreen(onBackClick: () -> Unit) {
                     title = stringResource(R.string.settings_general),
                     icon = Icons.Default.Settings
                 ) {
-                    val languageLabel = when (language) {
-                        "en" -> stringResource(R.string.settings_language_option_english)
-                        "tr" -> stringResource(R.string.settings_language_option_turkish)
-                        "es" -> stringResource(R.string.settings_language_option_spanish)
-                        "de" -> stringResource(R.string.settings_language_option_german)
-                        "fr" -> stringResource(R.string.settings_language_option_french)
-                        "pt" -> stringResource(R.string.settings_language_option_portuguese)
-                        "ru" -> stringResource(R.string.settings_language_option_russian)
-                        else -> stringResource(R.string.settings_language_option_system)
-                    }
-                    
-                    ExpressiveSettingValueItem(
-                        icon = Icons.Default.Language,
-                        title = stringResource(R.string.settings_language),
-                        value = languageLabel,
-                        onClick = { showLanguageDialog = true }
-                    )
-                    
-                    var showStartPageDialog by remember { mutableStateOf(false) }
+                    // O idioma da interface é fixo em Português (Brasil).
+                                        var showStartPageDialog by remember { mutableStateOf(false) }
                     val startPage by viewModel.startPage.collectAsState()
                     
                     // Get localized labels for start page options

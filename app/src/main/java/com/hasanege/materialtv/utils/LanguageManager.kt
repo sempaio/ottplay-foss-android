@@ -4,24 +4,13 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 
 object LanguageManager {
+    internal const val APP_LANGUAGE_TAG = "pt-BR"
 
-    fun applyLanguage(code: String) {
-        val locales = when (code) {
-            "en" -> LocaleListCompat.forLanguageTags("en")
-            "tr" -> LocaleListCompat.forLanguageTags("tr")
-            "es" -> LocaleListCompat.forLanguageTags("es")
-            "de" -> LocaleListCompat.forLanguageTags("de")
-            "fr" -> LocaleListCompat.forLanguageTags("fr")
-            "pt" -> LocaleListCompat.forLanguageTags("pt")
-            "ru" -> LocaleListCompat.forLanguageTags("ru")
-            "zh" -> LocaleListCompat.forLanguageTags("zh")
-            "ur" -> LocaleListCompat.forLanguageTags("ur")
-            "ja" -> LocaleListCompat.forLanguageTags("ja")
-            "ar" -> LocaleListCompat.forLanguageTags("ar")
-            else -> LocaleListCompat.getEmptyLocaleList()
-        }
-        AppCompatDelegate.setApplicationLocales(locales)
+    // A interface do STARLINK IPTV é disponibilizada somente em Português (Brasil).
+    // O código salvo de versões anteriores é ignorado para manter o idioma consistente.
+    fun applyLanguage(@Suppress("UNUSED_PARAMETER") code: String) {
+        AppCompatDelegate.setApplicationLocales(
+            LocaleListCompat.forLanguageTags(APP_LANGUAGE_TAG)
+        )
     }
 }
-
-
