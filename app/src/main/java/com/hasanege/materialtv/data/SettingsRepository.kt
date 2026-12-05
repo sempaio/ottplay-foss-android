@@ -345,7 +345,7 @@ class SettingsRepository @Inject constructor(@dagger.hilt.android.qualifiers.App
 
     // Custom Accent Color
     val customAccentColor: Flow<String> = context.settingsDataStore.data.map { prefs ->
-        prefs[CUSTOM_ACCENT_COLOR] ?: "#6750A4"
+        prefs[CUSTOM_ACCENT_COLOR] ?: "#35D9FF"
     }
 
     suspend fun setCustomAccentColor(hexColor: String) {

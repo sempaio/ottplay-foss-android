@@ -130,14 +130,14 @@ private val AmoledDarkColors = darkColorScheme(
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MaterialTVTheme(
-  dynamicColor: Boolean = true,
+  dynamicColor: Boolean = false,
   content: @Composable() () -> Unit
 ) {
   val context = androidx.compose.ui.platform.LocalContext.current
   val settingsRepository = androidx.compose.runtime.remember { com.hasanege.materialtv.data.SettingsRepository.getInstance(context) }
   val themeMode by settingsRepository.themeMode.collectAsState(initial = "system")
   val fontFamily by settingsRepository.fontFamily.collectAsState(initial = "default")
-  val customAccentColor by settingsRepository.customAccentColor.collectAsState(initial = "#6750A4")
+  val customAccentColor by settingsRepository.customAccentColor.collectAsState(initial = "#35D9FF")
   val customBackgroundColor by settingsRepository.customBackgroundColor.collectAsState(initial = "#000000")
   val customTextColor by settingsRepository.customTextColor.collectAsState(initial = "#FFFFFF")
 
@@ -145,7 +145,8 @@ fun MaterialTVTheme(
   val darkTheme = when (themeMode.lowercase()) {
       "light" -> false
       "dark", "amoled", "custom" -> true
-      else -> isSystemDark
+      // STARLINK permanece no tema escuro por padrão; o usuário pode escolher o claro.
+      else -> true
   }
 
   val colorScheme = when {
