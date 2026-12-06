@@ -1213,7 +1213,7 @@ private fun EveryCinePoster(
     modifier: Modifier = Modifier,
     fillWidth: Boolean = false,
 ) {
-    val sizeModifier = if (fillWidth) modifier.fillMaxWidth() else modifier.width(128.dp)
+    val sizeModifier = if (fillWidth) modifier.fillMaxWidth() else modifier.width(150.dp)
     Column(sizeModifier.clickable(onClick = onClick).testTag("everycine-poster-" + entry.id)) {
         Box(
             Modifier
@@ -1242,9 +1242,9 @@ private fun EveryCinePoster(
         }
         Text(
             entry.name,
-            modifier = Modifier.padding(top = 7.dp, start = 2.dp, end = 2.dp),
-            color = Color(0xFFF2F5FA),
-            fontSize = 13.sp,
+            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
+            color = Color(0xFFF4F7FC),
+            fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             letterSpacing = (-0.1).sp,
             maxLines = 1,
@@ -2041,7 +2041,7 @@ private fun EveryCineMediaShowcase(
                         "Explore as categorias",
                         color = cinemaWhite,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 19.sp,
+                        fontSize = 21.sp,
                         letterSpacing = (-0.3).sp,
                         modifier = Modifier.padding(start = 14.dp),
                     )
@@ -2072,7 +2072,7 @@ private fun EveryCineMediaShowcase(
                             section.title,
                             Modifier.weight(1f),
                             color = cinemaWhite,
-                            fontSize = 19.sp,
+                            fontSize = 21.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.3).sp,
                             maxLines = 1,
@@ -2082,7 +2082,7 @@ private fun EveryCineMediaShowcase(
                             Text(
                                 "Ver tudo",
                                 color = Color(0xFF33D4FF),
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.clickable {
                                     if (isProfileSection) {
@@ -2415,8 +2415,8 @@ private fun EveryCineMovieDetail(
 
                         if (entry.description.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
-                            Text("Descrição", color = cinemaWhite, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            Text(entry.description, color = Color(0xFFC5C9D3), fontSize = 14.sp, lineHeight = 20.sp)
+                            Text("Descrição", color = cinemaWhite, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text(entry.description, color = Color(0xFFD0D5E0), fontSize = 15.sp, lineHeight = 22.sp)
                         }
                     }
                 }

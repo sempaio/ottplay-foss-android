@@ -286,8 +286,8 @@ internal fun SeriesDialog(
 
                         if (entry.description.isNotBlank()) {
                             Spacer(Modifier.size(4.dp))
-                            Text("Descrição", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            Text(entry.description, color = Color(0xFFC5C9D3), fontSize = 14.sp, lineHeight = 20.sp)
+                            Text("Descrição", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text(entry.description, color = Color(0xFFD0D5E0), fontSize = 15.sp, lineHeight = 22.sp)
                         }
 
                         if (ordered.isEmpty() && !loading) {

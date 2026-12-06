@@ -238,8 +238,8 @@ internal fun EveryCineFloatingTopBar(
                             Text(
                                 text = label,
                                 color = if (selected) floatingWhite else floatingGrey,
-                                fontSize = 13.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 14.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -365,7 +365,7 @@ internal fun EveryCineFloatingBottomBar(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = label,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             color = if (selected) floatingCyan else floatingGrey,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
@@ -593,7 +593,7 @@ internal fun EveryCineLiveShowcase(
                         "Explore as categorias",
                         color = floatingWhite,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 19.sp,
+                        fontSize = 21.sp,
                         letterSpacing = (-0.3).sp,
                         modifier = Modifier.padding(start = 16.dp),
                     )
@@ -675,7 +675,7 @@ internal fun EveryCineLiveShowcase(
                         Text(
                             text = categoryName,
                             color = floatingWhite,
-                            fontSize = 18.sp,
+                            fontSize = 20.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.3).sp,
                             maxLines = 1,
@@ -685,7 +685,7 @@ internal fun EveryCineLiveShowcase(
                     Text(
                         text = "Ver tudo",
                         color = floatingCyan,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
                             .clickable { onSelectCategory(categoryName) }
@@ -700,7 +700,7 @@ internal fun EveryCineLiveShowcase(
                         LiveChannelSquareCard(
                             channel = channel,
                             onClick = { onAction(AppAction.OpenEpg(channel)) },
-                            modifier = Modifier.width(146.dp),
+                            modifier = Modifier.width(164.dp),
                         )
                     }
                 }
@@ -731,7 +731,7 @@ private fun LiveChannelSquareCard(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 14.dp, end = 14.dp, top = 26.dp, bottom = 36.dp),
+                    .padding(start = 10.dp, end = 10.dp, top = 26.dp, bottom = 38.dp),
                 compactPlaceholder = true,
             )
             // Selo ● AO VIVO no canto superior esquerdo
@@ -759,7 +759,7 @@ private fun LiveChannelSquareCard(
                 Text(
                     text = channel.name,
                     color = floatingWhite,
-                    fontSize = 12.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
