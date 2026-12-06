@@ -1403,8 +1403,8 @@ fun SettingsScreen(onBackClick: () -> Unit) {
                     ExpressiveSettingValueItem(
                         icon = Icons.Default.Public,
                         title = stringResource(R.string.settings_github_label),
-                        value = stringResource(R.string.settings_github_url),
-                        onClick = { uriHandler.openUri("https://github.com/hasan-ege") }
+                        value = "github.com/sempaio/ottplay-foss-android",
+                        onClick = { uriHandler.openUri(com.hasanege.materialtv.updater.UpdateManager.REPO_WEB_URL) }
                     )
                 }
             }

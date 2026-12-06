@@ -278,6 +278,57 @@ fun MaterialTVApp(
     var isSearchExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
 
+    // Verificação automática de atualização no repositório oficial sempaio/ottplay-foss-android (1x a cada 6h)
+    var availableAutoUpdate by remember { mutableStateOf<com.hasanege.materialtv.updater.UpdateInfo?>(null) }
+    LaunchedEffect(Unit) {
+        val updaterPrefs = context.getSharedPreferences("starlink_updater_prefs", android.content.Context.MODE_PRIVATE)
+        val lastCheck = updaterPrefs.getLong("last_auto_check_ms", 0L)
+        val now = System.currentTimeMillis()
+        if (now - lastCheck >= 6L * 60L * 60L * 1000L) {
+            updaterPrefs.edit().putLong("last_auto_check_ms", now).apply()
+            val manager = com.hasanege.materialtv.updater.UpdateManager(context)
+            manager.checkForUpdate().onSuccess { info ->
+                if (info.hasUpdate) {
+                    availableAutoUpdate = info
+                }
+            }
+        }
+    }
+
+    val pendingUpdate = availableAutoUpdate
+    if (pendingUpdate != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { availableAutoUpdate = null },
+            title = { Text("Nova atualização disponível (${pendingUpdate.latestVersion})") },
+            text = {
+                Text(
+                    pendingUpdate.releaseNotes.take(400),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        com.hasanege.materialtv.updater.UpdateManager(context).downloadAndInstall(pendingUpdate) {}
+                        android.widget.Toast.makeText(
+                            context,
+                            "Baixando atualização ${pendingUpdate.latestVersion}...",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                        availableAutoUpdate = null
+                    }
+                ) {
+                    Text("Atualizar agora")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { availableAutoUpdate = null }) {
+                    Text("Depois")
+                }
+            }
+        )
+    }
+
 
 
 // ... (existing imports)

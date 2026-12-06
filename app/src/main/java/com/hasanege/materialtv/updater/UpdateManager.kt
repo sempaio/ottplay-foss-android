@@ -12,9 +12,14 @@ import androidx.core.content.FileProvider
 import com.hasanege.materialtv.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -26,6 +31,8 @@ data class UpdateInfo(
 )
 
 class UpdateManager(private val context: Context) {
+    private val appContext = context.applicationContext
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -33,25 +40,27 @@ class UpdateManager(private val context: Context) {
         .followSslRedirects(true)
         .build()
 
-    private val apiRepoUrl = "https://api.github.com/repos/hasan-ege/MaterialTV/releases/latest"
-    private val webLatestUrl = "https://github.com/hasan-ege/MaterialTV/releases/latest"
+    private val apiRepoUrl = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+    private val webLatestUrl = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
 
     suspend fun checkForUpdate(): Result<UpdateInfo> = withContext(Dispatchers.IO) {
         try {
-            // Method 1: Try GitHub REST API
+            // Método 1: GitHub REST API (traz assets exatos por ABI + notas da versão)
             val apiResult = checkViaGitHubApi()
             if (apiResult.isSuccess) {
                 return@withContext apiResult
             }
 
-            // Method 2: Fallback to GitHub Web Redirect (bypasses GitHub API Rate Limit 403)
+            // Método 2: Fallback via Redirect Web (evita rate limit 403 da API)
             val webResult = checkViaWebRedirect()
             if (webResult.isSuccess) {
                 return@withContext webResult
             }
 
             return@withContext Result.failure(
-                apiResult.exceptionOrNull() ?: webResult.exceptionOrNull() ?: Exception("Güncelleme bilgisi alınamadı")
+                apiResult.exceptionOrNull()
+                    ?: webResult.exceptionOrNull()
+                    ?: Exception("Não foi possível verificar atualizações agora.")
             )
         } catch (e: Exception) {
             Result.failure(e)
@@ -62,56 +71,23 @@ class UpdateManager(private val context: Context) {
         return try {
             val request = Request.Builder()
                 .url(apiRepoUrl)
-                .header("User-Agent", "MaterialTV-App/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "STARLINK-IPTV-Android/${BuildConfig.VERSION_NAME}")
                 .header("Accept", "application/vnd.github.v3+json")
                 .build()
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return Result.failure(Exception("GitHub API HTTP Error: ${response.code}"))
+                    return Result.failure(Exception("Erro HTTP ao consultar GitHub Releases: ${response.code}"))
                 }
 
-                val responseBody = response.body?.string() ?: return Result.failure(Exception("Empty API body"))
-                val json = JSONObject(responseBody)
-
-                val tagName = json.getString("tag_name")
-                val releaseNotes = json.optString("body", "Yeni güncelleme mevcut.")
-                val assets = json.getJSONArray("assets")
-
-                val supportedAbis = Build.SUPPORTED_ABIS
-                var downloadUrl = ""
-                var universalUrl = ""
-                var fallbackUrl = ""
-
-                for (i in 0 until assets.length()) {
-                    val asset = assets.getJSONObject(i)
-                    val url = asset.optString("browser_download_url", "")
-                    val name = asset.optString("name", "")
-                    if (url.endsWith(".apk", ignoreCase = true) || name.endsWith(".apk", ignoreCase = true)) {
-                        if (supportedAbis.any { abi -> name.contains(abi, ignoreCase = true) }) {
-                            downloadUrl = url
-                            break // Found the best matching architecture
-                        } else if (name.contains("universal", ignoreCase = true)) {
-                            universalUrl = url
-                        } else if (fallbackUrl.isEmpty()) {
-                            fallbackUrl = url
-                        }
-                    }
-                }
-
-                if (downloadUrl.isEmpty()) {
-                    downloadUrl = if (universalUrl.isNotEmpty()) universalUrl else fallbackUrl
-                }
-
-                if (downloadUrl.isEmpty()) {
-                    val cleanTag = tagName.removePrefix("v").removePrefix("V")
-                    downloadUrl = "https://github.com/hasan-ege/MaterialTV/releases/download/$tagName/MaterialTV-$cleanTag.apk"
-                }
-
-                val currentVersion = BuildConfig.VERSION_NAME
-                val hasUpdate = isVersionNewer(tagName, currentVersion)
-
-                Result.success(UpdateInfo(hasUpdate, tagName, downloadUrl, releaseNotes))
+                val responseBody = response.body?.string()
+                    ?: return Result.failure(Exception("Resposta vazia do servidor de atualizações."))
+                val parsed = parseReleaseJson(
+                    responseBody = responseBody,
+                    currentVersion = BuildConfig.VERSION_NAME,
+                    supportedAbis = Build.SUPPORTED_ABIS.toList()
+                )
+                Result.success(parsed)
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -123,7 +99,7 @@ class UpdateManager(private val context: Context) {
             val noRedirectClient = client.newBuilder().followRedirects(false).build()
             val request = Request.Builder()
                 .url(webLatestUrl)
-                .header("User-Agent", "Mozilla/5.0 (Android; Mobile)")
+                .header("User-Agent", "STARLINK-IPTV-Android/${BuildConfig.VERSION_NAME}")
                 .build()
 
             noRedirectClient.newCall(request).execute().use { response ->
@@ -131,21 +107,19 @@ class UpdateManager(private val context: Context) {
                     ?: response.request.url.toString()
 
                 val tagName = redirectUrl.substringAfterLast("/").trim()
-                if (tagName.isBlank() || tagName == "latest") {
-                    return Result.failure(Exception("Son sürüm etiketi alınamadı"))
+                if (tagName.isBlank() || tagName.equals("latest", ignoreCase = true) || tagName.equals("releases", ignoreCase = true)) {
+                    return Result.failure(Exception("Nenhuma release publicada ainda no repositório."))
                 }
 
-                val cleanTag = tagName.removePrefix("v").removePrefix("V")
-                val downloadUrl = "https://github.com/hasan-ege/MaterialTV/releases/download/$tagName/MaterialTV-$cleanTag.apk"
-                val currentVersion = BuildConfig.VERSION_NAME
-                val hasUpdate = isVersionNewer(tagName, currentVersion)
+                val downloadUrl = fallbackApkUrl(tagName, Build.SUPPORTED_ABIS.toList())
+                val hasUpdate = isVersionNewer(tagName, BuildConfig.VERSION_NAME)
 
                 Result.success(
                     UpdateInfo(
                         hasUpdate = hasUpdate,
                         latestVersion = tagName,
                         downloadUrl = downloadUrl,
-                        releaseNotes = "Sürüm $tagName"
+                        releaseNotes = "Nova versão $tagName disponível para o STARLINK IPTV."
                     )
                 )
             }
@@ -154,85 +128,160 @@ class UpdateManager(private val context: Context) {
         }
     }
 
-    private fun isVersionNewer(latestStr: String, currentStr: String): Boolean {
-        val latestClean = latestStr.trim().removePrefix("v").removePrefix("V")
-        val currentClean = currentStr.trim().removePrefix("v").removePrefix("V")
-        if (latestClean.equals(currentClean, ignoreCase = true)) return false
-
-        val regex = Regex("(\\d+)|([a-zA-Z]+)")
-        val latestTokens = regex.findAll(latestClean).map { m -> m.value.toIntOrNull() ?: m.value }.toList()
-        val currentTokens = regex.findAll(currentClean).map { m -> m.value.toIntOrNull() ?: m.value }.toList()
-
-        val maxLen = maxOf(latestTokens.size, currentTokens.size)
-        for (i in 0 until maxLen) {
-            val lTok = latestTokens.getOrNull(i)
-            val cTok = currentTokens.getOrNull(i)
-
-            if (lTok == null) return false
-            if (cTok == null) return true
-
-            if (lTok is Int && cTok is Int) {
-                if (lTok > cTok) return true
-                if (lTok < cTok) return false
-            } else if (lTok is String && cTok is String) {
-                val cmp = lTok.compareTo(cTok, ignoreCase = true)
-                if (cmp > 0) return true
-                if (cmp < 0) return false
-            } else if (lTok is Int && cTok is String) {
-                return true
-            } else if (lTok is String && cTok is Int) {
-                return false
-            }
-        }
-        return false
-    }
-
     fun downloadAndInstall(updateInfo: UpdateInfo, onProgress: (Int) -> Unit) {
-        val downloadManager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val downloadManager = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val uri = Uri.parse(updateInfo.downloadUrl)
-        
-        val apkName = "MaterialTV-Update-${updateInfo.latestVersion}.apk"
-        val destinationFile = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), apkName)
+
+        val safeTag = updateInfo.latestVersion.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val apkName = "STARLINK-IPTV-Update-$safeTag.apk"
+        val destinationFile = File(appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), apkName)
         if (destinationFile.exists()) {
             destinationFile.delete()
         }
 
         val request = DownloadManager.Request(uri)
-            .setTitle("MaterialTV Güncellemesi")
-            .setDescription("Sürüm ${updateInfo.latestVersion} indiriliyor...")
+            .setTitle("Atualização STARLINK IPTV")
+            .setDescription("Baixando versão ${updateInfo.latestVersion}...")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, apkName)
+            .setDestinationInExternalFilesDir(appContext, Environment.DIRECTORY_DOWNLOADS, apkName)
 
         val downloadId = downloadManager.enqueue(request)
+        onProgress(10)
 
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context?, intent: Intent?) {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
                 val id = intent?.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1)
                 if (id == downloadId) {
-                    context?.unregisterReceiver(this)
+                    runCatching { appContext.unregisterReceiver(this) }
+                    onProgress(100)
                     installApk(destinationFile)
                 }
             }
         }
-        
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), Context.RECEIVER_EXPORTED)
+            appContext.registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), Context.RECEIVER_EXPORTED)
         } else {
-            context.registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
+            appContext.registerReceiver(receiver, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
         }
     }
 
     private fun installApk(file: File) {
         if (!file.exists()) return
 
-        val uri = FileProvider.getUriForFile(context, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
-        
+        val uri = FileProvider.getUriForFile(appContext, "${BuildConfig.APPLICATION_ID}.fileprovider", file)
+
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        
-        context.startActivity(intent)
+
+        appContext.startActivity(intent)
+    }
+
+    companion object {
+        const val REPO_OWNER = "sempaio"
+        const val REPO_NAME = "ottplay-foss-android"
+        const val REPO_WEB_URL = "https://github.com/$REPO_OWNER/$REPO_NAME"
+
+        internal fun fallbackApkUrl(tagName: String, supportedAbis: List<String>): String {
+            val cleanTag = tagName.trim().removePrefix("v").removePrefix("V")
+            val abiSuffix = when {
+                supportedAbis.any { it.equals("arm64-v8a", ignoreCase = true) } -> "arm64-v8a"
+                supportedAbis.any { it.equals("armeabi-v7a", ignoreCase = true) } -> "armeabi-v7a"
+                supportedAbis.any { it.equals("x86_64", ignoreCase = true) } -> "x86_64"
+                else -> "universal"
+            }
+            return "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/$tagName/STARLINK-IPTV-$cleanTag-$abiSuffix.apk"
+        }
+
+        internal fun parseReleaseJson(
+            responseBody: String,
+            currentVersion: String,
+            supportedAbis: List<String>
+        ): UpdateInfo {
+            val parser = Json { ignoreUnknownKeys = true; isLenient = true }
+            val json = parser.parseToJsonElement(responseBody).jsonObject
+            val tagName = json["tag_name"]?.jsonPrimitive?.contentOrNull
+                ?: throw IllegalStateException("Release sem tag_name")
+            val releaseNotes = json["body"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: "Nova atualização do STARLINK IPTV disponível."
+            val assets = json["assets"] as? JsonArray
+
+            var downloadUrl = ""
+            var universalUrl = ""
+            var fallbackUrl = ""
+
+            val apkAssets = assets?.mapNotNull { assetEl ->
+                val asset = assetEl as? JsonObject ?: return@mapNotNull null
+                val url = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val name = asset["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (url.endsWith(".apk", ignoreCase = true) || name.endsWith(".apk", ignoreCase = true)) {
+                    name to url
+                } else null
+            }.orEmpty()
+
+            // Respeita a ordem de preferência de supportedAbis (ex.: arm64-v8a antes de armeabi-v7a)
+            for (abi in supportedAbis) {
+                val match = apkAssets.firstOrNull { (name, _) -> name.contains(abi, ignoreCase = true) }
+                if (match != null) {
+                    downloadUrl = match.second
+                    break
+                }
+            }
+            if (downloadUrl.isEmpty()) {
+                universalUrl = apkAssets.firstOrNull { (name, _) -> name.contains("universal", ignoreCase = true) }?.second.orEmpty()
+                fallbackUrl = apkAssets.firstOrNull()?.second.orEmpty()
+            }
+
+            if (downloadUrl.isEmpty()) {
+                downloadUrl = if (universalUrl.isNotEmpty()) universalUrl else fallbackUrl
+            }
+            if (downloadUrl.isEmpty()) {
+                downloadUrl = fallbackApkUrl(tagName, supportedAbis)
+            }
+
+            val hasUpdate = isVersionNewer(tagName, currentVersion)
+            return UpdateInfo(
+                hasUpdate = hasUpdate,
+                latestVersion = tagName,
+                downloadUrl = downloadUrl,
+                releaseNotes = releaseNotes
+            )
+        }
+
+        internal fun isVersionNewer(latestStr: String, currentStr: String): Boolean {
+            val latestClean = latestStr.trim().removePrefix("v").removePrefix("V")
+            val currentClean = currentStr.trim().removePrefix("v").removePrefix("V")
+            if (latestClean.equals(currentClean, ignoreCase = true)) return false
+
+            val regex = Regex("(\\d+)|([a-zA-Z]+)")
+            val latestTokens = regex.findAll(latestClean).map { m -> m.value.toIntOrNull() ?: m.value }.toList()
+            val currentTokens = regex.findAll(currentClean).map { m -> m.value.toIntOrNull() ?: m.value }.toList()
+
+            val maxLen = maxOf(latestTokens.size, currentTokens.size)
+            for (i in 0 until maxLen) {
+                val lTok = latestTokens.getOrNull(i)
+                val cTok = currentTokens.getOrNull(i)
+
+                if (lTok == null) return false
+                if (cTok == null) return true
+
+                if (lTok is Int && cTok is Int) {
+                    if (lTok > cTok) return true
+                    if (lTok < cTok) return false
+                } else if (lTok is String && cTok is String) {
+                    val cmp = lTok.compareTo(cTok, ignoreCase = true)
+                    if (cmp > 0) return true
+                    if (cmp < 0) return false
+                } else if (lTok is Int && cTok is String) {
+                    return true
+                } else if (lTok is String && cTok is Int) {
+                    return false
+                }
+            }
+            return false
+        }
     }
 }
