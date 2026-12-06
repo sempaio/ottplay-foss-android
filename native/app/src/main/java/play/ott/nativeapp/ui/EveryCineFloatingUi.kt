@@ -679,14 +679,18 @@ private fun LiveChannelSquareCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        color = Color(0xFF182235),
+        color = Color(0xFFE8EFF8),
         shape = RoundedCornerShape(16.dp),
         modifier = modifier
             .aspectRatio(1f)
             .border(1.dp, Color(0xFF26334D), RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0xFFEDF2F8), Color(0xFFD5DFED)))),
+        ) {
             EveryCineArtwork(
                 rawUrl = channel.logo,
                 title = channel.name,
@@ -695,6 +699,7 @@ private fun LiveChannelSquareCard(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(start = 10.dp, end = 10.dp, top = 26.dp, bottom = 38.dp),
+                isBanner = true,
                 compactPlaceholder = true,
             )
             // Selo ● AO VIVO no canto superior esquerdo
@@ -796,7 +801,7 @@ internal fun EveryCineChannelDetailDialog(
                                 .padding(top = 12.dp)
                                 .size(220.dp)
                                 .clip(RoundedCornerShape(24.dp))
-                                .background(Color(0xFF182235))
+                                .background(Brush.verticalGradient(listOf(Color(0xFFEDF2F8), Color(0xFFD5DFED))))
                                 .border(1.dp, Color(0xFF26334D), RoundedCornerShape(24.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -808,6 +813,7 @@ internal fun EveryCineChannelDetailDialog(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(24.dp),
+                                isBanner = true,
                                 compactPlaceholder = true,
                             )
                         }

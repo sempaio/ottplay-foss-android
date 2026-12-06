@@ -1005,7 +1005,16 @@ internal fun EveryCineArtwork(
         posterFallbackPalettes[index]
     }
 
-    Box(modifier.background(Brush.linearGradient(palette)), contentAlignment = Alignment.Center) {
+    val liveLightBackdrop = remember {
+        Brush.verticalGradient(listOf(Color(0xFFEDF2F8), Color(0xFFD5DFED)))
+    }
+    val boxBackgroundModifier = when {
+        kind == MediaKind.LIVE && isBanner -> Modifier
+        kind == MediaKind.LIVE -> Modifier.background(liveLightBackdrop)
+        else -> Modifier.background(Brush.linearGradient(palette))
+    }
+
+    Box(modifier.then(boxBackgroundModifier), contentAlignment = Alignment.Center) {
         if (!loaded) {
             if (isBanner) {
                 Box(
@@ -1035,7 +1044,7 @@ internal fun EveryCineArtwork(
                 if (compactPlaceholder) {
                     Text(
                         initials,
-                        color = if (kind == MediaKind.LIVE) Color(0xFFA5B4FC) else cinemaAccent.copy(alpha = 0.85f),
+                        color = if (kind == MediaKind.LIVE) Color(0xFF1E3A5F) else cinemaAccent.copy(alpha = 0.85f),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1127,22 +1136,34 @@ internal fun EveryCineFeatureBanner(
         ) { index ->
             val entry = entries.getOrNull(index)
             val isLiveBanner = entry?.kind == MediaKind.LIVE
-            Box(Modifier.fillMaxSize().background(if (isLiveBanner) Color(0xFF101829) else cinemaPanel).clickable { onClick(entry) }) {
+            val bannerBgModifier = if (isLiveBanner) {
+                Modifier.background(
+                    Brush.verticalGradient(
+                        0f to Color(0xFFE6EEF8),
+                        0.58f to Color(0xFFC8D7EB),
+                        1f to cinemaBlack,
+                    ),
+                )
+            } else {
+                Modifier.background(cinemaPanel)
+            }
+            Box(Modifier.fillMaxSize().then(bannerBgModifier).clickable { onClick(entry) }) {
                 EveryCineArtwork(
                     rawUrl = entry?.logo.orEmpty(),
                     title = entry?.name ?: emptyHeadline,
                     kind = entry?.kind ?: MediaKind.MOVIE,
                     contentScale = if (isLiveBanner) ContentScale.Fit else ContentScale.Crop,
                     modifier = if (isLiveBanner) {
-                        Modifier.fillMaxSize().padding(horizontal = 44.dp, vertical = 64.dp)
+                        Modifier.fillMaxSize().padding(start = 44.dp, end = 44.dp, top = 74.dp, bottom = 104.dp)
                     } else {
                         Modifier.fillMaxSize()
                     },
                     isBanner = true,
                 )
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = .15f),
-                    .45f to Color.Black.copy(alpha = .03f),
+                    0f to Color.Black.copy(alpha = if (isLiveBanner) .05f else .15f),
+                    .48f to Color.Black.copy(alpha = .03f),
+                    .76f to cinemaBlack.copy(alpha = if (isLiveBanner) .78f else .55f),
                     1f to cinemaBlack,
                 )))
                 if (loading && entry == null) {
