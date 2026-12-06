@@ -6,8 +6,43 @@ import play.ott.nativeapp.core.MediaKind
 import play.ott.nativeapp.core.XtreamGroup
 import play.ott.nativeapp.data.RecentPlayback
 
-/** Five persistent bottom pages: Home, Live, Movies, Series, Profile. */
-internal enum class EveryCinePage { HOME, LIVE, MOVIES, SERIES, PROFILE }
+/** Persistent pages: Home, Live, Movies, Series, Favorites, Downloads, Profile (zero Sports). */
+internal enum class EveryCinePage { HOME, LIVE, MOVIES, SERIES, FAVORITES, DOWNLOADS, PROFILE }
+
+/** Deduplica variantes FHD/HD/SD/H.265 de canais ao vivo mantendo a melhor entrada por categoria. */
+internal fun deduplicateLiveEntries(entries: List<MediaEntry>): List<MediaEntry> {
+    if (entries.size <= 1) return entries
+    val bestByKey = LinkedHashMap<Pair<String, String>, MediaEntry>(entries.size)
+    entries.forEach { entry ->
+        val cat = entry.group.trim().lowercase()
+        val base = entry.name.lowercase()
+            .replace(Regex("[¹²³⁴*]"), " ")
+            .replace(Regex("\\b(4k|uhd|fhd|full\\s*hd|hd|sd|h\\.?265|hevc|h\\.?264|alt|backup|bkp)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val key = if (base.isBlank()) cat to "id:${entry.id}" else cat to base
+        val existing = bestByKey[key]
+        if (existing == null || liveVariantScore(entry) > liveVariantScore(existing)) {
+            bestByKey[key] = entry
+        }
+    }
+    return bestByKey.values.toList()
+}
+
+private fun liveVariantScore(entry: MediaEntry): Int {
+    val n = entry.name.lowercase()
+    var score = 0
+    if (entry.logo.isNotBlank()) score += 50
+    val isHevc = n.contains("h.265") || n.contains("h265") || n.contains("hevc")
+    score += when {
+        n.contains("fhd") || n.contains("full hd") -> if (isHevc) 25 else 35
+        Regex("\\bhd\\b").containsMatchIn(n) -> if (isHevc) 20 else 30
+        n.contains("4k") || n.contains("uhd") -> if (isHevc) 18 else 28
+        Regex("\\bsd\\b").containsMatchIn(n) -> 10
+        else -> 15
+    }
+    return score
+}
 
 /** Restores saved tab names safely across upgrades (legacy CATALOG maps to MOVIES). */
 internal fun parseEveryCinePage(name: String?): EveryCinePage = when (name) {

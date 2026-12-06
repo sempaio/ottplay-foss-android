@@ -1,0 +1,978 @@
+package play.ott.nativeapp.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
+import play.ott.nativeapp.core.MediaEntry
+import play.ott.nativeapp.core.MediaKind
+import play.ott.nativeapp.core.Programme
+import play.ott.nativeapp.data.RecentPlayback
+import java.text.SimpleDateFormat
+import java.util.Date
+
+private val floatingBg = Color(0xFF0A0D14)
+private val floatingPillSurface = Color(0xFF131A29)
+private val floatingPillSelected = Color(0xFF1A4373)
+private val floatingCyan = Color(0xFF33D4FF)
+private val floatingWhite = Color(0xFFF7F7F8)
+private val floatingGrey = Color(0xFFA6B0C3)
+
+/**
+ * Barra flutuante superior no estilo MaterialTV:
+ * [ (⋮) ]   [ Filmes | Séries | TV ao Vivo ]   [ (⌕) ]
+ */
+@Composable
+internal fun EveryCineFloatingTopBar(
+    page: EveryCinePage,
+    search: String,
+    searchOpened: Boolean,
+    onSelectCatalogTab: (EveryCinePage) -> Unit,
+    onSearchToggle: () -> Unit,
+    onSearchChange: (String) -> Unit,
+    onOpenCast: () -> Unit,
+    onRefreshCatalog: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        if (searchOpened) {
+            Surface(
+                color = floatingPillSurface,
+                shape = CircleShape,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .border(1.dp, floatingCyan.copy(alpha = 0.35f), CircleShape),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onSearchToggle),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("←", color = floatingWhite, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedTextField(
+                        value = search,
+                        onValueChange = onSearchChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("everycine-search"),
+                        placeholder = { Text("Buscar filmes, séries e canais...", color = floatingGrey, fontSize = 14.sp) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedTextColor = floatingWhite,
+                            unfocusedTextColor = floatingWhite,
+                        ),
+                    )
+                    if (search.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .clickable { onSearchChange("") },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("✕", color = floatingGrey, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Botão flutuante esquerdo (⋮)
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(floatingPillSurface)
+                            .border(1.dp, Color(0xFF232E45), CircleShape)
+                            .clickable { menuExpanded = true }
+                            .testTag("everycine-top-more"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("⋮", color = floatingWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = Color(0xFF141B2B),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("📡  Transmitir para TV", color = floatingWhite) },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenCast()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("↻  Atualizar catálogo", color = floatingWhite) },
+                            onClick = {
+                                menuExpanded = false
+                                onRefreshCatalog()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("⚙  Configurações", color = floatingWhite) },
+                            onClick = {
+                                menuExpanded = false
+                                onOpenSettings()
+                            },
+                        )
+                    }
+                }
+
+                // Pílula central flutuante: Filmes | Séries | TV ao Vivo
+                val tabs = listOf(
+                    EveryCinePage.MOVIES to "Filmes",
+                    EveryCinePage.SERIES to "Séries",
+                    EveryCinePage.LIVE to "TV ao Vivo",
+                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .shadow(6.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(floatingPillSurface)
+                        .border(1.dp, Color(0xFF232E45), CircleShape)
+                        .padding(4.dp)
+                        .testTag("everycine-floating-top-tabs"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabs.forEach { (dest, label) ->
+                        val selected = page == dest
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(if (selected) floatingPillSelected else Color.Transparent)
+                                .clickable { onSelectCatalogTab(dest) }
+                                .testTag("everycine-top-tab-${dest.name}"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) floatingWhite else floatingGrey,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                // Botão flutuante direito (Busca)
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .shadow(6.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(floatingPillSurface)
+                        .border(1.dp, Color(0xFF232E45), CircleShape)
+                        .clickable(onClick = onSearchToggle)
+                        .testTag("everycine-search-entry"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("⌕", color = floatingWhite, fontSize = 24.sp)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Barra flutuante inferior (SEM função Esportes):
+ * Início · Favoritos · Downloads · Perfil
+ */
+@Composable
+internal fun EveryCineFloatingBottomBar(
+    page: EveryCinePage,
+    activeDownloadsCount: Int,
+    onSelect: (EveryCinePage) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val items = listOf(
+        Triple(EveryCinePage.HOME, "Início", "⌂"),
+        Triple(EveryCinePage.FAVORITES, "Favoritos", "♥"),
+        Triple(EveryCinePage.DOWNLOADS, "Downloads", "⬇"),
+        Triple(EveryCinePage.PROFILE, "Perfil", "◉"),
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            color = Color(0xFF101624).copy(alpha = 0.96f),
+            shape = CircleShape,
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .border(
+                    width = 1.dp,
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            floatingCyan.copy(alpha = 0.45f),
+                            Color(0xFF7B4DFF).copy(alpha = 0.45f),
+                            floatingCyan.copy(alpha = 0.45f),
+                        )
+                    ),
+                    shape = CircleShape,
+                )
+                .testTag("everycine-bottom-navigation"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEach { (destination, label, symbol) ->
+                    val selected = when (destination) {
+                        EveryCinePage.HOME -> page in setOf(
+                            EveryCinePage.HOME,
+                            EveryCinePage.MOVIES,
+                            EveryCinePage.SERIES,
+                            EveryCinePage.LIVE,
+                        )
+                        else -> page == destination
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .clickable { onSelect(destination) }
+                            .testTag("everycine-tab-${destination.name}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (selected) floatingPillSelected else Color.Transparent)
+                                .padding(horizontal = 14.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = symbol,
+                                    fontSize = 17.sp,
+                                    color = if (selected) floatingCyan else floatingGrey,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                if (destination == EveryCinePage.DOWNLOADS && activeDownloadsCount > 0) {
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "$activeDownloadsCount",
+                                        fontSize = 10.sp,
+                                        color = floatingCyan,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            color = if (selected) floatingCyan else floatingGrey,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Aba TV ao Vivo sem mini-player fixo no topo:
+ * Fileiras horizontais por categoria com selo ● AO VIVO + deduplicação de variantes,
+ * seguindo a mesma lógica do app de referência.
+ */
+@Composable
+internal fun EveryCineLiveShowcase(
+    state: AppUiState,
+    recent: List<RecentPlayback>,
+    onAction: (AppAction) -> Unit,
+    search: String,
+    selectedCategory: String,
+    isActivePage: Boolean,
+    onSelectCategory: (String) -> Unit,
+) {
+    val remoteLiveGroups = remember(state.xtreamGroups) {
+        state.xtreamGroups.filter { it.kind == MediaKind.LIVE }
+    }
+    val selectedRemoteIds = remember(remoteLiveGroups, selectedCategory) {
+        if (selectedCategory.isBlank()) {
+            remoteLiveGroups.take(12).map { it.id }
+        } else {
+            remoteLiveGroups.filter { it.name.equals(selectedCategory, ignoreCase = true) }.map { it.id }
+        }
+    }
+    LaunchedEffect(isActivePage, selectedCategory, selectedRemoteIds) {
+        if (isActivePage && selectedRemoteIds.isNotEmpty()) {
+            onAction(AppAction.OpenXtreamGroups(MediaKind.LIVE, selectedRemoteIds))
+        }
+    }
+
+    val allLive = remember(state.entries, search) {
+        val raw = state.entries.filter { entry ->
+            entry.kind == MediaKind.LIVE &&
+                (search.isBlank() || entry.name.contains(search, ignoreCase = true) || entry.group.contains(search, ignoreCase = true))
+        }
+        deduplicateLiveEntries(raw)
+    }
+
+    val liveRecent = remember(recent) {
+        recent.map { it.entry }.filter { it.kind == MediaKind.LIVE }.distinctBy { it.id }.take(12)
+    }
+
+    if (selectedCategory.isNotBlank()) {
+        val categoryChannels = remember(allLive, selectedCategory) {
+            allLive.filter { it.group.trim().equals(selectedCategory.trim(), ignoreCase = true) }
+        }
+        Column(Modifier.fillMaxSize().testTag("everycine-live-category-grid")) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(floatingPillSurface)
+                        .clickable { onSelectCategory("") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("←", color = floatingWhite, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = selectedCategory,
+                    color = floatingWhite,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (state.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = floatingCyan)
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 148.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                gridItems(categoryChannels, key = { it.id }) { channel ->
+                    LiveChannelSquareCard(
+                        channel = channel,
+                        onClick = { onAction(AppAction.OpenEpg(channel)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val groupedSections = remember(allLive, remoteLiveGroups) {
+        val grouped = LinkedHashMap<String, MutableList<MediaEntry>>()
+        allLive.forEach { ch ->
+            val g = ch.group.trim().ifBlank { "Canais ao Vivo" }
+            grouped.getOrPut(g) { mutableListOf() }.add(ch)
+        }
+        val order = remoteLiveGroups.map { it.name.trim() }.distinct()
+        val ordered = mutableListOf<Pair<String, List<MediaEntry>>>()
+        val seen = HashSet<String>()
+        order.forEach { cat ->
+            val match = grouped.entries.firstOrNull { it.key.equals(cat, ignoreCase = true) }
+            if (match != null && seen.add(match.key.lowercase())) {
+                ordered.add(match.key to match.value)
+            }
+        }
+        grouped.forEach { (k, v) ->
+            if (seen.add(k.lowercase())) ordered.add(k to v)
+        }
+        ordered
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("everycine-live-screen"),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        if (state.isBusy) {
+            item(key = "live_loading") {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = floatingCyan)
+            }
+        }
+
+        if (liveRecent.isNotEmpty()) {
+            item(key = "live_continue_watching") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.padding(horizontal = 18.dp)) {
+                        Text("Continuar a", color = floatingGrey, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text("ASSISTIR", color = floatingCyan, fontSize = 26.sp, fontWeight = FontWeight.Black)
+                    }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(liveRecent, key = { "cw_${it.id}" }) { ch ->
+                            LiveChannelSquareCard(
+                                channel = ch,
+                                onClick = { onAction(AppAction.OpenEpg(ch)) },
+                                modifier = Modifier.width(164.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        items(groupedSections, key = { "live_cat_${it.first}" }) { (categoryName, channels) ->
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFE53935)),
+                        )
+                        Text(
+                            text = categoryName,
+                            color = floatingWhite,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = "Ver tudo",
+                        color = floatingCyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable { onSelectCategory(categoryName) }
+                            .padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
+                    )
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(channels.take(20), key = { it.id }) { channel ->
+                        LiveChannelSquareCard(
+                            channel = channel,
+                            onClick = { onAction(AppAction.OpenEpg(channel)) },
+                            modifier = Modifier.width(146.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveChannelSquareCard(
+    channel: MediaEntry,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = Color(0xFF182235),
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier
+            .aspectRatio(1f)
+            .border(1.dp, Color(0xFF26334D), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            EveryCineArtwork(
+                rawUrl = channel.logo,
+                title = channel.name,
+                kind = channel.kind,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 14.dp, end = 14.dp, top = 26.dp, bottom = 36.dp),
+                compactPlaceholder = true,
+            )
+            // Selo ● AO VIVO no canto superior esquerdo
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFD32F2F))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(Color.White))
+                Text("AO VIVO", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
+            }
+            // Barra de título na base
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Color(0xFF0C111C).copy(alpha = 0.92f))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    text = channel.name,
+                    color = floatingWhite,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Tela de detalhes e programação do canal ao vivo (no estilo FIFA+ do print de referência):
+ * Logo centralizado + Reproduzir (ciano) + Favoritar + Card "Agora na TV" + Programação.
+ */
+@Composable
+internal fun EveryCineChannelDetailDialog(
+    entry: MediaEntry,
+    programmes: List<Programme>,
+    loading: Boolean,
+    favorite: Boolean,
+    onAction: (AppAction) -> Unit,
+) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val ordered = remember(programmes) { programmes.sortedBy { it.startMillis } }
+    val activeProg = remember(ordered, now) {
+        ordered.firstOrNull { now in it.startMillis until it.endMillis }
+            ?: ordered.firstOrNull { it.endMillis > now }
+    }
+    val locale = LocalConfiguration.current.locales[0]
+    val timeFmt = remember(locale) { SimpleDateFormat("HH:mm", locale) }
+
+    Dialog(
+        onDismissRequest = { onAction(AppAction.CloseEpg) },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            color = floatingBg,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("everycine-channel-detail"),
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item(key = "channel_top_back") {
+                    Box(Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF141B2B))
+                                .clickable { onAction(AppAction.CloseEpg) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("←", color = floatingWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(top = 12.dp)
+                                .size(220.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(Color(0xFF182235))
+                                .border(1.dp, Color(0xFF26334D), RoundedCornerShape(24.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EveryCineArtwork(
+                                rawUrl = entry.logo,
+                                title = entry.name,
+                                kind = entry.kind,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                compactPlaceholder = true,
+                            )
+                        }
+                    }
+                }
+
+                item(key = "channel_title_and_actions") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Text(
+                            text = entry.name,
+                            color = floatingWhite,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(floatingCyan)
+                                    .clickable {
+                                        onAction(AppAction.Play(entry))
+                                        onAction(AppAction.CloseEpg)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("▶  Reproduzir", color = Color(0xFF041421), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF172133))
+                                    .clickable { onAction(AppAction.ToggleFavorite(entry)) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (favorite) "♥" else "♡",
+                                    color = if (favorite) floatingCyan else floatingWhite,
+                                    fontSize = 22.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (loading) {
+                    item(key = "epg_loading") {
+                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = floatingCyan)
+                    }
+                }
+
+                if (activeProg != null) {
+                    item(key = "epg_now_on_tv") {
+                        val dur = (activeProg.endMillis - activeProg.startMillis).coerceAtLeast(1L)
+                        val progress = ((now - activeProg.startMillis).toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                        val pct = (progress * 100).toInt()
+                        Surface(
+                            color = Color(0xFF131A29),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, Color(0xFF232E45), RoundedCornerShape(18.dp)),
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("📺  Agora na TV", color = floatingCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(activeProg.title, color = floatingWhite, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        "${timeFmt.format(Date(activeProg.startMillis))} – ${timeFmt.format(Date(activeProg.endMillis))}",
+                                        color = floatingGrey,
+                                        fontSize = 12.sp,
+                                    )
+                                    Text("$pct%", color = floatingCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                                    color = floatingCyan,
+                                    trackColor = Color(0xFF242E44),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item(key = "epg_schedule_header") {
+                    Text("📅  Programação", color = floatingWhite, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+
+                if (ordered.isEmpty() && !loading) {
+                    item(key = "epg_empty") {
+                        Text(
+                            "Programação indisponível no momento para este canal.",
+                            color = floatingGrey,
+                            fontSize = 13.sp,
+                        )
+                    }
+                } else {
+                    items(ordered.take(24), key = { "${it.startMillis}_${it.title}" }) { prog ->
+                        Surface(
+                            color = Color(0xFF121826),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, Color(0xFF1E273B), RoundedCornerShape(14.dp)),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        timeFmt.format(Date(prog.startMillis)),
+                                        color = floatingWhite,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        timeFmt.format(Date(prog.endMillis)),
+                                        color = floatingGrey,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                                Box(Modifier.width(2.dp).height(30.dp).background(Color(0xFF283550)))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        prog.title,
+                                        color = floatingWhite,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (prog.description.isNotBlank()) {
+                                        Text(
+                                            prog.description,
+                                            color = floatingGrey,
+                                            fontSize = 12.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Aba Favoritos dedicada para a barra flutuante inferior.
+ */
+@Composable
+internal fun EveryCineFavoritesScreen(
+    state: AppUiState,
+    onAction: (AppAction) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val favorites = remember(state.entries, state.favoriteIds) {
+        state.entries.filter { it.id in state.favoriteIds }.distinctBy { it.id }
+    }
+    if (favorites.isEmpty()) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(24.dp)
+                .testTag("everycine-favorites-screen"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("♥", fontSize = 36.sp, color = floatingCyan.copy(alpha = 0.7f))
+                Text("Sua lista de favoritos está vazia", color = floatingWhite, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "Toque no coração em qualquer filme, série ou canal ao vivo para salvar aqui.",
+                    color = floatingGrey,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        return
+    }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 128.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("everycine-favorites-screen"),
+    ) {
+        gridItems(favorites, key = { it.id }) { entry ->
+            Surface(
+                color = Color(0xFF141824),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        when (entry.kind) {
+                            MediaKind.LIVE -> onAction(AppAction.OpenEpg(entry))
+                            MediaKind.MOVIE -> onAction(AppAction.OpenMovie(entry))
+                            MediaKind.SERIES -> onAction(AppAction.OpenSeries(entry))
+                            else -> onAction(AppAction.Play(entry))
+                        }
+                    },
+            ) {
+                Column {
+                    EveryCineArtwork(
+                        rawUrl = entry.logo,
+                        title = entry.name,
+                        kind = entry.kind,
+                        contentScale = if (entry.kind == MediaKind.LIVE) ContentScale.Fit else ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(if (entry.kind == MediaKind.LIVE) 1f else 2f / 3f),
+                        compactPlaceholder = true,
+                    )
+                    Text(
+                        text = entry.name,
+                        color = floatingWhite,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}

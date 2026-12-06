@@ -155,7 +155,8 @@ internal fun EveryCineVisualApp(
             fullscreen = false
         } else if (lastPlayingId != current.id) {
             lastPlayingId = current.id
-            fullscreen = current.kind != MediaKind.LIVE || page != EveryCinePage.LIVE
+            // Sem mini-player na aba Ao Vivo: toda reprodução abre em tela cheia diretamente.
+            fullscreen = true
         }
     }
     val fullscreenVideo = ScreenOrientationPolicy.shouldUseFullscreenVideo(
@@ -171,8 +172,7 @@ internal fun EveryCineVisualApp(
 
     BackHandler(enabled = fullscreen && state.playingEntry != null && !inPictureInPicture) {
         fullscreen = false
-        val isLivePlaying = state.playingEntry?.kind == MediaKind.LIVE
-        if (shouldStopOnFullscreenExit(isLivePlaying, page == EveryCinePage.LIVE, castState.connectedDevice != null)) {
+        if (castState.connectedDevice == null) {
             onAction(AppAction.StopPlayback)
         }
     }
@@ -184,10 +184,15 @@ internal fun EveryCineVisualApp(
         enabled = !fullscreen && !showSettings && !showSource && !showGuide && !showForYou &&
             !searchOpened && !inPictureInPicture &&
             ((page == EveryCinePage.MOVIES && selectedMoviesCategory.isNotBlank()) ||
-                (page == EveryCinePage.SERIES && selectedSeriesCategory.isNotBlank())),
+                (page == EveryCinePage.SERIES && selectedSeriesCategory.isNotBlank()) ||
+                (page == EveryCinePage.LIVE && selectedLiveCategory.isNotBlank())),
     ) {
-        if (page == EveryCinePage.MOVIES) selectedMoviesCategory = ""
-        else if (page == EveryCinePage.SERIES) selectedSeriesCategory = ""
+        when (page) {
+            EveryCinePage.MOVIES -> selectedMoviesCategory = ""
+            EveryCinePage.SERIES -> selectedSeriesCategory = ""
+            EveryCinePage.LIVE -> selectedLiveCategory = ""
+            else -> Unit
+        }
     }
     BackHandler(enabled = !fullscreen && page != EveryCinePage.HOME && !showSettings && !showSource && !showGuide && !showForYou && !searchOpened && !inPictureInPicture) {
         pageName = EveryCinePage.HOME.name
@@ -300,7 +305,7 @@ internal fun EveryCineVisualApp(
                     playing, controller, true,
                     onFullscreen = {
                         fullscreen = false
-                        if (shouldStopOnFullscreenExit(isLive, page == EveryCinePage.LIVE, castState.connectedDevice != null)) {
+                        if (castState.connectedDevice == null) {
                             onAction(AppAction.StopPlayback)
                         }
                     },
@@ -372,184 +377,212 @@ internal fun EveryCineVisualApp(
                 }
             }
         } else {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-            ) {
-                EveryCineHeader(
-                    search = search,
-                    searchOpened = searchOpened,
-                    onSearchToggle = {
-                        searchOpened = !searchOpened
-                        if (!searchOpened) search = ""
-                    },
-                    onSearchChange = { search = it },
-                )
-                if (searchOpened && search.isNotBlank()) {
-                    EveryCineGlobalSearchResults(
+            val activeDownloadsCount = remember(state.downloads) {
+                state.downloads.count {
+                    it.status == play.ott.nativeapp.download.OfflineDownloadStatus.DOWNLOADING ||
+                        it.status == play.ott.nativeapp.download.OfflineDownloadStatus.QUEUED
+                }
+            }
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize()) {
+                    EveryCineFloatingTopBar(
+                        page = page,
                         search = search,
-                        state = state,
-                        onAction = onAction,
-                        onFullscreen = { fullscreen = true },
-                        onSelectEntry = { entry ->
-                            when (entry.kind) {
-                                MediaKind.LIVE -> {
-                                    onAction(AppAction.Play(entry))
-                                    pageName = EveryCinePage.LIVE.name
-                                }
-                                MediaKind.MOVIE -> onAction(AppAction.OpenMovie(entry))
-                                MediaKind.SERIES -> onAction(AppAction.OpenSeries(entry))
-                                else -> onAction(AppAction.Play(entry))
+                        searchOpened = searchOpened,
+                        onSelectCatalogTab = { target ->
+                            pageName = target.name
+                            search = ""
+                            searchOpened = false
+                            when (target) {
+                                EveryCinePage.MOVIES -> selectedMoviesCategory = ""
+                                EveryCinePage.SERIES -> selectedSeriesCategory = ""
+                                EveryCinePage.LIVE -> selectedLiveCategory = ""
+                                else -> Unit
                             }
                         },
-                        modifier = Modifier.weight(1f)
+                        onSearchToggle = {
+                            searchOpened = !searchOpened
+                            if (!searchOpened) search = ""
+                        },
+                        onSearchChange = { search = it },
+                        onOpenCast = { showCastDialog = true },
+                        onRefreshCatalog = { onAction(AppAction.Refresh) },
+                        onOpenSettings = { showSettings = true },
                     )
-                } else {
-                    HorizontalPager(
-                        state = pagePager, modifier = Modifier.weight(1f)
-                            .testTag("everycine-main-pager"),
-                    ) { pageIndex ->
-                        val pane = EveryCinePage.entries[pageIndex]
-                        savedPages.SaveableStateProvider(pane.name) {
-                            when (pane) {
-                                EveryCinePage.HOME -> EveryCineHome(
-                                    state = state,
-                                    recent = recent,
-                                    onAction = onAction,
-                                    search = search,
-                                    isActivePage = page == EveryCinePage.HOME,
-                                    onBrowse = ::browse,
-                                    onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
-                                )
-                                EveryCinePage.LIVE -> EveryCineLive(
-                                    state = state,
-                                    controller = controller,
-                                    onAction = onAction,
-                                    search = search,
-                                    selectedCategory = selectedLiveCategory,
-                                    isActivePage = page == EveryCinePage.LIVE,
-                                    onSelectCategory = { browse(MediaKind.LIVE, it) },
-                                    onFullscreen = { fullscreen = true },
-                                    connectedTvName = castState.connectedDevice?.friendlyName,
-                                    onOpenCast = { showCastDialog = true },
-                                )
-                                EveryCinePage.MOVIES -> EveryCineMediaShowcase(
-                                    kind = MediaKind.MOVIE,
-                                    state = state,
-                                    recent = recent,
-                                    onAction = onAction,
-                                    search = search,
-                                    selectedCategory = selectedMoviesCategory,
-                                    showcaseDepth = moviesShowcaseDepth,
-                                    isActivePage = page == EveryCinePage.MOVIES,
-                                    onSelectCategory = { browse(MediaKind.MOVIE, it) },
-                                    onLoadMoreCategories = { moviesShowcaseDepth += 4 },
-                                    onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
-                                )
-                                EveryCinePage.SERIES -> EveryCineMediaShowcase(
-                                    kind = MediaKind.SERIES,
-                                    state = state,
-                                    recent = recent,
-                                    onAction = onAction,
-                                    search = search,
-                                    selectedCategory = selectedSeriesCategory,
-                                    showcaseDepth = seriesShowcaseDepth,
-                                    isActivePage = page == EveryCinePage.SERIES,
-                                    onSelectCategory = { browse(MediaKind.SERIES, it) },
-                                    onLoadMoreCategories = { seriesShowcaseDepth += 4 },
-                                    onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
-                                )
-                                EveryCinePage.PROFILE -> EveryCineProfile(
-                                    state, recent, onAction,
-                                    onSettings = { showSettings = true },
-                                    onBrowse = ::browse,
-                                )
+                    if (searchOpened && search.isNotBlank()) {
+                        EveryCineGlobalSearchResults(
+                            search = search,
+                            state = state,
+                            onAction = onAction,
+                            onFullscreen = { fullscreen = true },
+                            onSelectEntry = { entry ->
+                                when (entry.kind) {
+                                    MediaKind.LIVE -> onAction(AppAction.OpenEpg(entry))
+                                    MediaKind.MOVIE -> onAction(AppAction.OpenMovie(entry))
+                                    MediaKind.SERIES -> onAction(AppAction.OpenSeries(entry))
+                                    else -> onAction(AppAction.Play(entry))
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        HorizontalPager(
+                            state = pagePager,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("everycine-main-pager"),
+                        ) { pageIndex ->
+                            val pane = EveryCinePage.entries[pageIndex]
+                            savedPages.SaveableStateProvider(pane.name) {
+                                when (pane) {
+                                    EveryCinePage.HOME -> EveryCineHome(
+                                        state = state,
+                                        recent = recent,
+                                        onAction = onAction,
+                                        search = search,
+                                        isActivePage = page == EveryCinePage.HOME,
+                                        onBrowse = ::browse,
+                                        onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
+                                    )
+                                    EveryCinePage.LIVE -> EveryCineLiveShowcase(
+                                        state = state,
+                                        recent = recent,
+                                        onAction = onAction,
+                                        search = search,
+                                        selectedCategory = selectedLiveCategory,
+                                        isActivePage = page == EveryCinePage.LIVE,
+                                        onSelectCategory = { browse(MediaKind.LIVE, it) },
+                                    )
+                                    EveryCinePage.MOVIES -> EveryCineMediaShowcase(
+                                        kind = MediaKind.MOVIE,
+                                        state = state,
+                                        recent = recent,
+                                        onAction = onAction,
+                                        search = search,
+                                        selectedCategory = selectedMoviesCategory,
+                                        showcaseDepth = moviesShowcaseDepth,
+                                        isActivePage = page == EveryCinePage.MOVIES,
+                                        onSelectCategory = { browse(MediaKind.MOVIE, it) },
+                                        onLoadMoreCategories = { moviesShowcaseDepth += 4 },
+                                        onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
+                                    )
+                                    EveryCinePage.SERIES -> EveryCineMediaShowcase(
+                                        kind = MediaKind.SERIES,
+                                        state = state,
+                                        recent = recent,
+                                        onAction = onAction,
+                                        search = search,
+                                        selectedCategory = selectedSeriesCategory,
+                                        showcaseDepth = seriesShowcaseDepth,
+                                        isActivePage = page == EveryCinePage.SERIES,
+                                        onSelectCategory = { browse(MediaKind.SERIES, it) },
+                                        onLoadMoreCategories = { seriesShowcaseDepth += 4 },
+                                        onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
+                                    )
+                                    EveryCinePage.FAVORITES -> EveryCineFavoritesScreen(
+                                        state = state,
+                                        onAction = onAction,
+                                    )
+                                    EveryCinePage.DOWNLOADS -> EveryCineDownloadsScreen(
+                                        downloads = state.downloads,
+                                        onPlayOffline = { onAction(AppAction.PlayOffline(it)) },
+                                        onCancelDownload = { onAction(AppAction.CancelDownload(it)) },
+                                        onDeleteDownload = { onAction(AppAction.DeleteDownload(it)) },
+                                        onRetryDownload = { onAction(AppAction.RetryDownload(it)) },
+                                    )
+                                    EveryCinePage.PROFILE -> EveryCineProfile(
+                                        state, recent, onAction,
+                                        onSettings = { showSettings = true },
+                                        onBrowse = ::browse,
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                castState.connectedDevice?.let { tv ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF0C1A2B))
-                            .border(1.dp, cinemaAccent.copy(alpha = 0.55f))
-                            .clickable {
-                                if (state.playingEntry != null) fullscreen = true else showCastDialog = true
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(if (castState.castingDirectMode) "☁️" else "📡", fontSize = 15.sp)
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (castState.castingDirectMode) {
-                                    "Direto em ${tv.friendlyName} (celular liberável)"
-                                } else {
-                                    "Transmitindo para ${tv.friendlyName}"
-                                },
-                                color = if (castState.castingDirectMode) Color(0xFF2FE68E) else cinemaAccent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (castState.castingTitle.isNotBlank()) {
+                    castState.connectedDevice?.let { tv ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 84.dp)
+                                .background(Color(0xFF0C1A2B))
+                                .border(1.dp, cinemaAccent.copy(alpha = 0.55f))
+                                .clickable {
+                                    if (state.playingEntry != null) fullscreen = true else showCastDialog = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(if (castState.castingDirectMode) "☁️" else "📡", fontSize = 15.sp)
+                            Column(Modifier.weight(1f)) {
                                 Text(
-                                    castState.castingTitle,
-                                    color = cinemaWhite,
-                                    fontSize = 11.sp,
+                                    if (castState.castingDirectMode) {
+                                        "Direto em ${tv.friendlyName} (celular liberável)"
+                                    } else {
+                                        "Transmitindo para ${tv.friendlyName}"
+                                    },
+                                    color = if (castState.castingDirectMode) Color(0xFF2FE68E) else cinemaAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (castState.castingTitle.isNotBlank()) {
+                                    Text(
+                                        castState.castingTitle,
+                                        color = cinemaWhite,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
-                        }
-                        if (castState.castingDirectMode) {
+                            if (castState.castingDirectMode) {
+                                Box(
+                                    Modifier
+                                        .background(Color(0xFF143127), RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            lastCastEntryId = null
+                                            castScope.launch {
+                                                if (castController.detachKeepPlaying(rootContext)) {
+                                                    onAction(AppAction.StopPlayback)
+                                                    snackbar.showSnackbar("Celular liberado! A TV continua reproduzindo sozinha.")
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 9.dp, vertical = 6.dp),
+                                ) {
+                                    Text("Soltar", color = Color(0xFF2FE68E), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                             Box(
                                 Modifier
-                                    .background(Color(0xFF143127), RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF17273D), RoundedCornerShape(10.dp))
+                                    .clickable { castScope.launch { castController.togglePlayPause(rootContext) } }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(if (castState.isPlayingOnTv) "⏸" else "▶", color = cinemaWhite, fontSize = 13.sp)
+                            }
+                            Box(
+                                Modifier
+                                    .background(Color(0xFF2B1722), RoundedCornerShape(10.dp))
                                     .clickable {
                                         lastCastEntryId = null
                                         castScope.launch {
-                                            if (castController.detachKeepPlaying(rootContext)) {
-                                                onAction(AppAction.StopPlayback)
-                                                snackbar.showSnackbar("Celular liberado! A TV continua reproduzindo sozinha.")
-                                            }
+                                            castController.disconnect(rootContext)
+                                            controller?.play()
                                         }
                                     }
-                                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                             ) {
-                                Text("Soltar", color = Color(0xFF2FE68E), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("✕", color = Color(0xFFFF8A9B), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             }
-                        }
-                        Box(
-                            Modifier
-                                .background(Color(0xFF17273D), RoundedCornerShape(10.dp))
-                                .clickable { castScope.launch { castController.togglePlayPause(rootContext) } }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Text(if (castState.isPlayingOnTv) "⏸" else "▶", color = cinemaWhite, fontSize = 13.sp)
-                        }
-                        Box(
-                            Modifier
-                                .background(Color(0xFF2B1722), RoundedCornerShape(10.dp))
-                                .clickable {
-                                    lastCastEntryId = null
-                                    castScope.launch {
-                                        castController.disconnect(rootContext)
-                                        controller?.play()
-                                    }
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Text("✕", color = Color(0xFFFF8A9B), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-                EveryCineBottomNavigation(
+                EveryCineFloatingBottomBar(
                     page = page,
+                    activeDownloadsCount = activeDownloadsCount,
                     onSelect = { destination ->
                         pageName = destination.name
                         search = ""
@@ -561,6 +594,7 @@ internal fun EveryCineVisualApp(
                             else -> Unit
                         }
                     },
+                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
         }
@@ -660,23 +694,33 @@ internal fun EveryCineVisualApp(
         )
     }
     state.epgEntry?.let { epgChannel ->
-        val guideChannels = remember(state.entries, epgChannel.group) {
-            val allLive = state.entries.filter { it.kind == MediaKind.LIVE }
-            val sameGroup = allLive.filter { it.group == epgChannel.group }
-            if (sameGroup.size > 1) sameGroup else allLive
-        }
-        EpgGridGuideDialog(
+        EveryCineChannelDetailDialog(
             entry = epgChannel,
-            liveChannels = guideChannels,
             programmes = state.programmes,
             loading = state.epgLoading,
+            favorite = epgChannel.id in state.favoriteIds,
             onAction = onAction,
         )
     }
     state.movieEntry?.let {
-        EveryCineMovieDetail(it, state.isBusy, it.id in state.favoriteIds, onAction)
+        EveryCineMovieDetail(
+            entry = it,
+            loading = state.isBusy,
+            favorite = it.id in state.favoriteIds,
+            download = state.downloads.firstOrNull { d -> d.id == it.id },
+            onAction = onAction,
+        )
     }
-    state.seriesEntry?.let { SeriesDialog(it, state.episodes, state.isBusy, onAction) }
+    state.seriesEntry?.let {
+        SeriesDialog(
+            entry = it,
+            episodes = state.episodes,
+            loading = state.isBusy,
+            onAction = onAction,
+            downloads = state.downloads,
+            favorite = it.id in state.favoriteIds,
+        )
+    }
     state.error?.let { CustomerErrorDialog(it) { onAction(AppAction.DismissError) } }
     if (showGuide) {
         NeonGuidePicker(state.entries, {
@@ -2129,20 +2173,33 @@ private fun EveryCineProfileRow(title: String, entries: List<MediaEntry>, onOpen
 
 @Composable
 private fun EveryCineMovieDetail(
-    entry: MediaEntry, loading: Boolean, favorite: Boolean, onAction: (AppAction) -> Unit,
+    entry: MediaEntry,
+    loading: Boolean,
+    favorite: Boolean,
+    download: play.ott.nativeapp.download.OfflineDownloadItem? = null,
+    onAction: (AppAction) -> Unit,
 ) {
+    val dlStatus = download?.status
+    val isOfflineReady = dlStatus == play.ott.nativeapp.download.OfflineDownloadStatus.COMPLETED
+    val isDownloading = dlStatus == play.ott.nativeapp.download.OfflineDownloadStatus.DOWNLOADING ||
+        dlStatus == play.ott.nativeapp.download.OfflineDownloadStatus.QUEUED
+
     androidx.compose.ui.window.Dialog(
         onDismissRequest = { onAction(AppAction.CloseMovie) },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(color = cinemaBlack, modifier = Modifier.fillMaxSize()
-            .testTag("everycine-movie-details")) {
+        Surface(
+            color = Color(0xFF0A0D14),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("everycine-movie-details"),
+        ) {
             LazyColumn(
-                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
-                contentPadding = PaddingValues(bottom = 22.dp),
+                Modifier.fillMaxSize().navigationBarsPadding(),
+                contentPadding = PaddingValues(bottom = 28.dp),
             ) {
                 item {
-                    Box(Modifier.fillMaxWidth().height(330.dp)) {
+                    Box(Modifier.fillMaxWidth().height(360.dp)) {
                         EveryCineArtwork(
                             rawUrl = entry.logo,
                             title = entry.name,
@@ -2151,34 +2208,135 @@ private fun EveryCineMovieDetail(
                             modifier = Modifier.fillMaxSize(),
                             isBanner = true,
                         )
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                            listOf(Color.Black.copy(alpha = .2f), cinemaBlack)
-                        )))
-                        Text("‹", color = cinemaWhite, fontSize = 34.sp,
-                            modifier = Modifier.align(Alignment.TopStart)
-                                .clickable { onAction(AppAction.CloseMovie) }.padding(14.dp))
-                        Text(entry.name, color = cinemaWhite, fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 3,
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                                .padding(horizontal = 16.dp, vertical = 18.dp))
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Black.copy(alpha = 0.25f),
+                                        Color.Transparent,
+                                        Color(0xFF0A0D14),
+                                    )
+                                )
+                            )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .statusBarsPadding()
+                                .padding(16.dp)
+                                .size(44.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color(0xFF0E1420).copy(alpha = 0.82f))
+                                .clickable { onAction(AppAction.CloseMovie) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("←", color = cinemaWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
                 item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        ActionButton("▶  Reproduzir", {
-                            onAction(AppAction.Play(entry)); onAction(AppAction.CloseMovie)
-                        }, Modifier.fillMaxWidth(), selected = true, enabled = !loading)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(entry.group, color = cinemaGrey, fontSize = 13.sp,
-                                modifier = Modifier.weight(1f))
-                            Text(if (favorite) "♥ Na lista" else "♡ Minha lista",
-                                color = cinemaWhite, modifier = Modifier.clickable {
-                                    onAction(AppAction.ToggleFavorite(entry))
-                                })
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Text(
+                            text = entry.name,
+                            color = cinemaWhite,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 32.sp,
+                        )
+                        if (entry.group.isNotBlank()) {
+                            Text(entry.group, color = cinemaGrey, fontSize = 13.sp)
                         }
-                        if (entry.description.isNotBlank()) Text(entry.description,
-                            color = cinemaWhite, fontSize = 14.sp)
+                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF33D4FF))
+
+                        // Linha de ações estilo referência: [ ▶ Reproduzir ]  [ ♡ ]  [ ⬇ ]
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF33D4FF))
+                                    .clickable(enabled = !loading) {
+                                        if (isOfflineReady && download != null) {
+                                            onAction(AppAction.PlayOffline(download))
+                                        } else {
+                                            onAction(AppAction.Play(entry))
+                                        }
+                                        onAction(AppAction.CloseMovie)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (isOfflineReady) "▶  Assistir offline" else "▶  Reproduzir",
+                                    color = Color(0xFF041421),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF172133))
+                                    .clickable { onAction(AppAction.ToggleFavorite(entry)) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (favorite) "♥" else "♡",
+                                    color = if (favorite) Color(0xFF33D4FF) else cinemaWhite,
+                                    fontSize = 22.sp,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .width(92.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (isOfflineReady) Color(0xFF0E6A45) else Color(0xFF1A4373))
+                                    .clickable {
+                                        when {
+                                            isOfflineReady && download != null -> {
+                                                onAction(AppAction.PlayOffline(download))
+                                                onAction(AppAction.CloseMovie)
+                                            }
+                                            isDownloading && download != null -> {
+                                                onAction(AppAction.CancelDownload(download.id))
+                                            }
+                                            else -> onAction(AppAction.StartDownload(entry))
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val dlText = when {
+                                    isOfflineReady -> "✓"
+                                    isDownloading && download != null -> "${(download.progress * 100).toInt()}%"
+                                    else -> "⬇"
+                                }
+                                Text(dlText, color = cinemaWhite, fontSize = if (dlText.length > 1) 14.sp else 20.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (isDownloading && download != null) {
+                            LinearProgressIndicator(
+                                progress = { download.progress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(androidx.compose.foundation.shape.CircleShape),
+                                color = Color(0xFF33D4FF),
+                                trackColor = Color(0xFF1E273B),
+                            )
+                        }
+
+                        if (entry.description.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text("Descrição", color = cinemaWhite, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(entry.description, color = Color(0xFFC5C9D3), fontSize = 14.sp, lineHeight = 20.sp)
+                        }
                     }
                 }
             }

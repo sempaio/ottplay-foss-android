@@ -5,6 +5,7 @@ import play.ott.nativeapp.core.Programme
 import play.ott.nativeapp.core.SourceConfig
 import play.ott.nativeapp.data.TrackPreference
 import play.ott.nativeapp.data.ForYouProfile
+import play.ott.nativeapp.download.OfflineDownloadItem
 
 /** A presentation snapshot. Network, persistence and playback ownership stay outside Compose. */
 data class AppUiState(
@@ -50,6 +51,7 @@ data class AppUiState(
     val backgroundPlayback: Boolean = false,
     val lightModeSetting: String = play.ott.nativeapp.data.LightModePolicy.MODE_AUTO,
     val lightModeActive: Boolean = false,
+    val downloads: List<OfflineDownloadItem> = emptyList(),
 )
 
 sealed interface AppAction {
@@ -91,4 +93,9 @@ sealed interface AppAction {
     data class SetLightMode(val mode: String) : AppAction
     data class SaveCastResumePosition(val entry: MediaEntry, val positionMs: Long, val durationMs: Long) : AppAction
     data class SetTrackPreference(val audio: Boolean, val preference: TrackPreference) : AppAction
+    data class StartDownload(val entry: MediaEntry, val seriesName: String = "") : AppAction
+    data class PlayOffline(val item: OfflineDownloadItem) : AppAction
+    data class CancelDownload(val id: String) : AppAction
+    data class DeleteDownload(val id: String) : AppAction
+    data class RetryDownload(val item: OfflineDownloadItem) : AppAction
 }

@@ -18,14 +18,32 @@ class EveryCineVisualPlanTest {
                 EveryCinePage.LIVE,
                 EveryCinePage.MOVIES,
                 EveryCinePage.SERIES,
+                EveryCinePage.FAVORITES,
+                EveryCinePage.DOWNLOADS,
                 EveryCinePage.PROFILE,
             ),
             EveryCinePage.entries.toList(),
         )
         assertEquals(EveryCinePage.MOVIES, parseEveryCinePage("CATALOG"))
         assertEquals(EveryCinePage.SERIES, parseEveryCinePage("SERIES"))
+        assertEquals(EveryCinePage.DOWNLOADS, parseEveryCinePage("DOWNLOADS"))
+        assertEquals(EveryCinePage.FAVORITES, parseEveryCinePage("FAVORITES"))
         assertEquals(EveryCinePage.HOME, parseEveryCinePage("UNKNOWN"))
         assertEquals(EveryCinePage.HOME, parseEveryCinePage(null))
+    }
+
+    @Test fun liveDeduplicationCollapsesFhdHdSdHevcVariantsKeepingBest() {
+        val variants = listOf(
+            media("1", MediaKind.LIVE, "ESPORTES", "").copy(name = "BAND SPORTS HD ¹"),
+            media("2", MediaKind.LIVE, "ESPORTES", "https://logo/bs.png").copy(name = "BAND SPORTS FHD"),
+            media("3", MediaKind.LIVE, "ESPORTES", "https://logo/bs.png").copy(name = "BAND SPORTS FHD H.265"),
+            media("4", MediaKind.LIVE, "ESPORTES", "https://logo/combate.png").copy(name = "COMBATE FHD"),
+            media("5", MediaKind.LIVE, "ESPORTES", "https://logo/combate.png").copy(name = "COMBATE HD"),
+        )
+        val deduped = deduplicateLiveEntries(variants)
+        assertEquals(2, deduped.size)
+        assertEquals("BAND SPORTS FHD", deduped[0].name)
+        assertEquals("COMBATE FHD", deduped[1].name)
     }
 
     @Test fun homepageUsesFeatureAndHorizontalRailsInsteadOfOneFlatGrid() {

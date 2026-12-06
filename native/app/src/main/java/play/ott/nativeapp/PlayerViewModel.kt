@@ -103,6 +103,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private data class PendingPlay(val entry: MediaEntry, val stream: PlaybackStream, val positionMs: Long, val preserveNotice: Boolean = false)
     private val telemetryClient = play.ott.nativeapp.data.PlaybackTelemetryClient()
     private val liveFailoverSession = play.ott.nativeapp.playback.LiveFailoverSession()
+    private val downloadManager = play.ott.nativeapp.download.OfflineDownloadManager.getInstance(application)
     private val deviceIsLowMemoryOrTvBox: Boolean = detectDeviceLowMemoryOrTvBox(application)
 
     private fun detectDeviceLowMemoryOrTvBox(app: Application): Boolean = runCatching {
@@ -157,6 +158,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     init {
         checkUpdate(false)
         loadAnnouncement()
+        viewModelScope.launch {
+            downloadManager.downloads.collect { items ->
+                updateState { it.copy(downloads = items) }
+            }
+        }
         viewModelScope.launch {
             repository.recentByProfile.collect { byProfile ->
                 updateState {
@@ -557,6 +563,56 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 load(source.id, true)
             }
             AppAction.ImportPlaylist, AppAction.ImportSettings, AppAction.ExportSettings -> Unit // System document launchers in Activity.
+            is AppAction.StartDownload -> operation {
+                if (action.entry.kind == MediaKind.LIVE) {
+                    setNoticeText { "Canais ao vivo não podem ser baixados offline." }
+                    return@operation
+                }
+                val existing = downloadManager.findCompleted(action.entry.id)
+                if (existing != null) {
+                    setNoticeText { "Já disponível offline: ${action.entry.name}" }
+                    return@operation
+                }
+                val source = availableSources().firstOrNull { it.id == action.entry.sourceId }
+                    ?: availableSources().firstOrNull()
+                    ?: error("Nenhuma conta conectada para baixar este conteúdo.")
+                val stream = repository.stream(source, action.entry)
+                downloadManager.enqueueDownload(
+                    entry = action.entry,
+                    resolvedUrl = stream.url,
+                    headers = stream.headers,
+                    seriesName = action.seriesName,
+                )
+                setNoticeText { "Download iniciado: ${action.entry.name}" }
+            }
+            is AppAction.PlayOffline -> {
+                val localFile = java.io.File(action.item.localPath)
+                if (!localFile.exists() || localFile.length() <= 0L) {
+                    downloadManager.deleteDownload(action.item.id)
+                    setErrorText { "Arquivo offline não encontrado. Baixe novamente." }
+                } else {
+                    play(
+                        entry = action.item.toOfflineMediaEntry(),
+                        resolved = PlaybackStream(url = "file://${localFile.absolutePath}"),
+                    )
+                }
+            }
+            is AppAction.CancelDownload -> {
+                downloadManager.cancelDownload(action.id)
+                setNoticeText { "Download cancelado." }
+            }
+            is AppAction.DeleteDownload -> {
+                downloadManager.deleteDownload(action.id)
+                setNoticeText { "Download excluído." }
+            }
+            is AppAction.RetryDownload -> {
+                downloadManager.enqueueDownload(
+                    entry = action.item.toOfflineMediaEntry(),
+                    resolvedUrl = action.item.remoteUrl,
+                    seriesName = action.item.seriesName,
+                )
+                setNoticeText { "Reiniciando download: ${action.item.title}" }
+            }
         }
     }
 
@@ -851,14 +907,22 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         resolvingSourceId = entry.sourceId
         val generation = ++playGeneration
         playJob = operation {
-            val source = availableSources().first { it.id == entry.sourceId }
-            val stream = resolved ?: repository.stream(source, entry, movieDetailsLoaded = movieDetailsLoaded)
+            val offlineHit = if (resolved == null && entry.kind != MediaKind.LIVE) {
+                downloadManager.findCompleted(entry.id)
+            } else null
+            val source = availableSources().firstOrNull { it.id == entry.sourceId }
+            val stream = when {
+                resolved != null -> resolved
+                offlineHit != null -> PlaybackStream(url = "file://${offlineHit.localPath}")
+                source != null -> repository.stream(source, entry, movieDetailsLoaded = movieDetailsLoaded)
+                else -> error("Fonte não encontrada para reproduzir este conteúdo.")
+            }
             val pref = repository.preferences.data.first()
             val resume = if (pref.activeForYouProfileId == "default") pref.resumePositions else pref.resumeByProfile[pref.activeForYouProfileId].orEmpty()
             val position = if (entry.kind == MediaKind.LIVE) 0L else resume[entry.id] ?: 0L
             ensureActive()
             if (generation != playGeneration) return@operation
-            if (availableSources().firstOrNull { it.id == source.id } != source) error("Source changed during playback request")
+            if (source != null && availableSources().firstOrNull { it.id == source.id } != source) error("Source changed during playback request")
             val request = PendingPlay(entry, stream, position, preserveNotice = isAutomaticFailover)
             if (controller == null) {
                 pending = request

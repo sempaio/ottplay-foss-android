@@ -42,9 +42,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Brush
 import play.ott.nativeapp.core.MediaEntry
 import play.ott.nativeapp.data.SeriesRecovery
 import play.ott.nativeapp.core.Programme
+import play.ott.nativeapp.download.OfflineDownloadItem
+import play.ott.nativeapp.download.OfflineDownloadStatus
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import androidx.compose.ui.platform.LocalConfiguration
@@ -124,82 +138,272 @@ private fun ProgrammeCard(title: String, description: String, time: String, stat
 }
 
 @Composable
-internal fun SeriesDialog(entry: MediaEntry, episodes: List<MediaEntry>, loading: Boolean, onAction: (AppAction) -> Unit) {
+internal fun SeriesDialog(
+    entry: MediaEntry,
+    episodes: List<MediaEntry>,
+    loading: Boolean,
+    onAction: (AppAction) -> Unit,
+    downloads: List<OfflineDownloadItem> = emptyList(),
+    favorite: Boolean = false,
+) {
     var selectedSeason by remember(entry.id) { mutableStateOf<Int?>(null) }
     val ordered = remember(episodes) { episodes.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }, { it.name })) }
+    val downloadsById = remember(downloads) { downloads.associateBy { it.id } }
+    val seasons = remember(ordered) { ordered.map { it.season ?: 1 }.distinct() }
+    val activeSeason = selectedSeason?.takeIf { it in seasons } ?: seasons.firstOrNull()
+    val activeSeasonEpisodes = remember(ordered, activeSeason) {
+        ordered.filter { (it.season ?: 1) == activeSeason }
+    }
+    val firstPlayable = activeSeasonEpisodes.firstOrNull() ?: ordered.firstOrNull()
+    val playButtonLabel = remember(firstPlayable) {
+        if (firstPlayable != null) {
+            val s = firstPlayable.season ?: 1
+            val e = firstPlayable.episode ?: 1
+            "▶  Reproduzir T$s E$e"
+        } else {
+            "▶  Reproduzir"
+        }
+    }
+
     Dialog(onDismissRequest = { onAction(AppAction.CloseSeries) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.tvRemoteInput().fillMaxWidth(.94f).widthIn(max = 860.dp).fillMaxHeight(.91f), shape = RoundedCornerShape(24.dp)) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    EveryCineArtwork(
-                        rawUrl = entry.logo,
-                        title = entry.name,
-                        kind = entry.kind,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(width = 64.dp, height = 92.dp).clip(RoundedCornerShape(10.dp)),
-                        compactPlaceholder = true,
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.dialog_series), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Text(entry.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Surface(
+            Modifier.tvRemoteInput().fillMaxSize(),
+            color = Color(0xFF0A0D14),
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "series_hero") {
+                    Box(Modifier.fillMaxWidth().height(360.dp)) {
+                        EveryCineArtwork(
+                            rawUrl = entry.logo,
+                            title = entry.name,
+                            kind = entry.kind,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                            isBanner = true,
+                        )
+                        Box(
+                            Modifier.fillMaxSize().background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Black.copy(alpha = 0.25f),
+                                        Color.Transparent,
+                                        Color(0xFF0A0D14),
+                                    )
+                                )
+                            )
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .statusBarsPadding()
+                                .padding(16.dp)
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF0E1420).copy(alpha = 0.82f))
+                                .clickable { onAction(AppAction.CloseSeries) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("←", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
-                    ActionButton(stringResource(R.string.dialog_close), { onAction(AppAction.CloseSeries) }, compact = true)
                 }
-                if (entry.description.isNotBlank()) Text(entry.description, style = MaterialTheme.typography.bodyMedium, maxLines = 4, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (ordered.isEmpty() && !loading) {
-                    val direct = SeriesRecovery.directPlayCandidate(entry, episodes)
-                    if (direct != null) {
-                        Text("Esta série não possui episódios separados. A fonte oferece reprodução direta.",
-                            style = MaterialTheme.typography.bodyMedium)
-                        ActionButton("Reproduzir conteúdo", {
-                            onAction(AppAction.Play(direct))
-                            onAction(AppAction.CloseSeries)
-                        }, selected = true)
-                    } else {
-                        Text(stringResource(R.string.dialog_series_empty))
-                    }
-                }
-                val seasons = remember(ordered) { ordered.map { it.season ?: 1 }.distinct() }
-                val activeSeason = selectedSeason?.takeIf { it in seasons } ?: seasons.firstOrNull()
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(seasons) { season -> ActionButton(stringResource(R.string.dialog_season, season), { selectedSeason = season }, selected = season == activeSeason, compact = true) }
-                }
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ordered.filter { (it.season ?: 1) == activeSeason }.groupBy { it.season ?: 1 }.forEach { (season, entries) ->
-                        item { Text(stringResource(R.string.dialog_season, season), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp)) }
-                        items(entries, key = { it.id }) { episode ->
-                            var focused by remember { mutableStateOf(false) }
-                            val shape = RoundedCornerShape(16.dp)
-                            Card(
-                                onClick = { onAction(AppAction.Play(episode)); onAction(AppAction.CloseSeries) },
-                                shape = shape,
-                                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.border(BorderStroke(if (focused) 2.dp else 0.dp, if (focused) MaterialTheme.colorScheme.primary else Color.Transparent), shape),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+
+                item(key = "series_header_actions") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = entry.name,
+                            color = Color.White,
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 32.sp,
+                        )
+                        if (entry.group.isNotBlank()) {
+                            Text(entry.group, color = Color(0xFFA6A6AD), fontSize = 13.sp)
+                        }
+                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF33D4FF))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF33D4FF))
+                                    .clickable(enabled = !loading && (firstPlayable != null || SeriesRecovery.directPlayCandidate(entry, episodes) != null)) {
+                                        val target = firstPlayable ?: SeriesRecovery.directPlayCandidate(entry, episodes)
+                                        if (target != null) {
+                                            onAction(AppAction.Play(target))
+                                            onAction(AppAction.CloseSeries)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    val episodeCover = ArtworkUrls.normalizeUrl(episode.logo)
-                                    if (episodeCover.isNotBlank()) {
-                                        EveryCineArtwork(
-                                            rawUrl = episodeCover,
-                                            title = episode.name,
-                                            kind = episode.kind,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.size(width = 96.dp, height = 64.dp).clip(RoundedCornerShape(8.dp)),
-                                            compactPlaceholder = true,
+                                Text(playButtonLabel, color = Color(0xFF041421), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF172133))
+                                    .clickable { onAction(AppAction.ToggleFavorite(entry)) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (favorite) "♥" else "♡",
+                                    color = if (favorite) Color(0xFF33D4FF) else Color.White,
+                                    fontSize = 22.sp,
+                                )
+                            }
+                        }
+
+                        if (activeSeasonEpisodes.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF1A4373))
+                                    .clickable {
+                                        activeSeasonEpisodes.forEach { ep ->
+                                            onAction(AppAction.StartDownload(ep, seriesName = entry.name))
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("⬇  Baixar temporada completa", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        if (entry.description.isNotBlank()) {
+                            Spacer(Modifier.size(4.dp))
+                            Text("Descrição", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(entry.description, color = Color(0xFFC5C9D3), fontSize = 14.sp, lineHeight = 20.sp)
+                        }
+
+                        if (ordered.isEmpty() && !loading) {
+                            val direct = SeriesRecovery.directPlayCandidate(entry, episodes)
+                            if (direct != null) {
+                                Text(
+                                    "Esta série não possui episódios separados. A fonte oferece reprodução direta.",
+                                    color = Color(0xFFA6A6AD),
+                                    fontSize = 13.sp,
+                                )
+                            } else {
+                                Text(stringResource(R.string.dialog_series_empty), color = Color(0xFFA6A6AD))
+                            }
+                        }
+
+                        if (seasons.isNotEmpty()) {
+                            Spacer(Modifier.size(4.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(seasons) { season ->
+                                    val sel = season == activeSeason
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(if (sel) Color(0xFF1A4373) else Color(0xFF141824))
+                                            .border(1.dp, if (sel) Color(0xFF33D4FF) else Color(0xFF232B3D), CircleShape)
+                                            .clickable { selectedSeason = season }
+                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.dialog_season, season),
+                                            color = Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                                         )
                                     }
-                                    Column(Modifier.weight(1f)) {
-                                        episode.episode?.let { Text(stringResource(R.string.dialog_episode, it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary) }
-                                        Text(episode.name, style = MaterialTheme.typography.titleMedium)
-                                        if (episode.description.isNotBlank()) Text(episode.description, style = MaterialTheme.typography.bodySmall, maxLines = 3, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    }
-                                    ActionButton(stringResource(R.string.dialog_watch), { onAction(AppAction.Play(episode)); onAction(AppAction.CloseSeries) }, compact = true)
                                 }
                             }
                         }
                     }
                 }
+
+                items(activeSeasonEpisodes, key = { it.id }) { episode ->
+                    var focused by remember { mutableStateOf(false) }
+                    val shape = RoundedCornerShape(16.dp)
+                    val dl = downloadsById[episode.id]
+                    Card(
+                        onClick = { onAction(AppAction.Play(episode)); onAction(AppAction.CloseSeries) },
+                        shape = shape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .onFocusChanged { focused = it.isFocused }
+                            .border(BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color(0xFF33D4FF) else Color(0xFF232B3D)), shape),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF141824)),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val episodeCover = ArtworkUrls.normalizeUrl(episode.logo)
+                            if (episodeCover.isNotBlank()) {
+                                EveryCineArtwork(
+                                    rawUrl = episodeCover,
+                                    title = episode.name,
+                                    kind = episode.kind,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(width = 88.dp, height = 60.dp).clip(RoundedCornerShape(8.dp)),
+                                    compactPlaceholder = true,
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                episode.episode?.let {
+                                    Text(stringResource(R.string.dialog_episode, it), color = Color(0xFF33D4FF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(episode.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                                if (episode.description.isNotBlank()) {
+                                    Text(episode.description, color = Color(0xFFA6A6AD), fontSize = 12.sp, maxLines = 2)
+                                }
+                            }
+                            val dlLabel = when (dl?.status) {
+                                OfflineDownloadStatus.COMPLETED -> "✓"
+                                OfflineDownloadStatus.DOWNLOADING, OfflineDownloadStatus.QUEUED -> "${(dl.progress * 100).toInt()}%"
+                                else -> "⬇"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(if (dl?.status == OfflineDownloadStatus.COMPLETED) Color(0xFF0E6A45) else Color(0xFF1A4373))
+                                    .clickable {
+                                        if (dl?.status == OfflineDownloadStatus.COMPLETED) {
+                                            onAction(AppAction.PlayOffline(dl))
+                                            onAction(AppAction.CloseSeries)
+                                        } else {
+                                            onAction(AppAction.StartDownload(episode, seriesName = entry.name))
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(dlLabel, color = Color.White, fontSize = if (dlLabel.length > 1) 11.sp else 15.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF33D4FF))
+                                    .clickable { onAction(AppAction.Play(episode)); onAction(AppAction.CloseSeries) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("▶", color = Color(0xFF041421), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                item(key = "series_bottom_spacer") { Spacer(Modifier.height(24.dp)) }
             }
         }
     }
