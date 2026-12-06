@@ -36,8 +36,22 @@ class HomeViewModel @Inject constructor(
     private val application: Application,
     private val repository: XtreamRepository,
     private val tmdbDao: com.hasanege.materialtv.data.dao.TmdbDao,
-    private val openSubtitlesRepository: com.hasanege.materialtv.repository.OpenSubtitlesRepository
+    private val openSubtitlesRepository: com.hasanege.materialtv.repository.OpenSubtitlesRepository,
+    private val contentDao: com.hasanege.materialtv.data.dao.ContentDao
 ) : ViewModel() {
+
+    /** Preserva a aba ativa na Home (0=Filmes, 1=Séries, 2=TV ao Vivo) ao voltar de detalhes/player */
+    var selectedHomeTabIndex by mutableIntStateOf(-1)
+
+    private val attemptedSeriesCoverRepairs = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    private val seriesCoverRepairSemaphore = kotlinx.coroutines.sync.Semaphore(4)
+
+    var watchedMovieCategoryIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var watchedSeriesCategoryIds by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var watchedLiveCategoryIds by mutableStateOf<Set<String>>(emptySet())
+        private set
 
     private var _allMovies: List<VodItem> = emptyList()
     private var _allSeries: List<SeriesItem> = emptyList()
@@ -290,53 +304,130 @@ class HomeViewModel @Inject constructor(
 
     private suspend fun applyFilters() {
         withContext(Dispatchers.Default) {
-            // Movies
-            val filteredMovies = _allMovies.filter { movie ->
-                (selectedMovieCategoryId == null || movie.categoryId == selectedMovieCategoryId) && movie.name?.contains(searchQuery, ignoreCase = true) ?: false
-            }
+            val historyItems = (_continueWatchingState.value as? UiState.Success)?.data ?: emptyList()
+            val watchedMovieIds = historyItems.filter { it.type == "movie" }.map { it.streamId }.toSet()
+            val watchedSeriesIds = historyItems.filter { it.type == "series" }.mapNotNull { it.seriesId ?: it.streamId }.toSet()
+            val watchedLiveIds = historyItems.filter { it.type == "live" }.map { it.streamId }.toSet()
+
+            val movieCatMap = movieCategories.associateBy { it.categoryId }
+            val seriesCatMap = seriesCategories.associateBy { it.categoryId }
+            val liveCatMap = liveCategories.associateBy { it.categoryId }
+
+            // Movies — ordenados por popularidade/relevância e histórico (adultos por último)
+            val filteredMovies = com.hasanege.materialtv.utils.CatalogRankingUtils.rankMovies(
+                _allMovies.filter { movie ->
+                    (selectedMovieCategoryId == null || movie.categoryId == selectedMovieCategoryId) &&
+                        (movie.name?.contains(searchQuery, ignoreCase = true) ?: false)
+                },
+                watchedIds = watchedMovieIds
+            )
+            val watchedMovieCats = _allMovies
+                .filter { it.streamId != null && watchedMovieIds.contains(it.streamId) }
+                .mapNotNull { it.categoryId }
+                .toSet()
+
             withContext(Dispatchers.Main) {
+                watchedMovieCategoryIds = watchedMovieCats
                 moviesState = UiState.Success(filteredMovies)
             }
 
             val moviesByCategory = filteredMovies
-                .groupBy { movie -> movieCategories.find { it.categoryId == movie.categoryId } }
+                .groupBy { movie -> movieCatMap[movie.categoryId] }
                 .filterKeys { it != null }
                 .mapKeys { it.key!! }
             withContext(Dispatchers.Main) {
                 moviesByCategoriesState = UiState.Success(moviesByCategory)
             }
 
-            // Series
-            val filteredSeries = _allSeries.filter { series ->
-                (selectedSeriesCategoryId == null || series.categoryId == selectedSeriesCategoryId) && series.name?.contains(searchQuery, ignoreCase = true) ?: false
-            }
+            // Series — ordenadas por popularidade/relevância e histórico (adultos por último)
+            val filteredSeries = com.hasanege.materialtv.utils.CatalogRankingUtils.rankSeries(
+                _allSeries.filter { series ->
+                    (selectedSeriesCategoryId == null || series.categoryId == selectedSeriesCategoryId) &&
+                        (series.name?.contains(searchQuery, ignoreCase = true) ?: false)
+                },
+                watchedIds = watchedSeriesIds
+            )
+            val watchedSeriesCats = _allSeries
+                .filter { it.seriesId != null && watchedSeriesIds.contains(it.seriesId) }
+                .mapNotNull { it.categoryId }
+                .toSet()
+
             withContext(Dispatchers.Main) {
+                watchedSeriesCategoryIds = watchedSeriesCats
                 seriesState = UiState.Success(filteredSeries)
             }
 
             val seriesByCategory = filteredSeries
-                .groupBy { series -> seriesCategories.find { it.categoryId == series.categoryId } }
+                .groupBy { series -> seriesCatMap[series.categoryId] }
                 .filterKeys { it != null }
                 .mapKeys { it.key!! }
             withContext(Dispatchers.Main) {
                 seriesByCategoriesState = UiState.Success(seriesByCategory)
             }
 
-            // Live TV
-            val filteredLive = _allLiveStreams.filter { stream ->
-                (selectedLiveCategoryId == null || stream.categoryId == selectedLiveCategoryId) && stream.name?.contains(searchQuery, ignoreCase = true) ?: false
-            }
+            // Live TV — ordenados por histórico + canais mais conhecidos (adultos por último)
+            val filteredLive = com.hasanege.materialtv.utils.CatalogRankingUtils.rankLiveStreams(
+                _allLiveStreams.filter { stream ->
+                    (selectedLiveCategoryId == null || stream.categoryId == selectedLiveCategoryId) &&
+                        (stream.name?.contains(searchQuery, ignoreCase = true) ?: false)
+                },
+                watchedIds = watchedLiveIds
+            )
+            val watchedLiveCats = _allLiveStreams
+                .filter { it.streamId != null && watchedLiveIds.contains(it.streamId) }
+                .mapNotNull { it.categoryId }
+                .toSet()
+
             withContext(Dispatchers.Main) {
+                watchedLiveCategoryIds = watchedLiveCats
                 liveState = UiState.Success(filteredLive)
             }
 
             val liveByCategory = filteredLive
-                .groupBy { stream -> liveCategories.find { it.categoryId == stream.categoryId } }
+                .groupBy { stream -> liveCatMap[stream.categoryId] }
                 .filterKeys { it != null }
                 .mapKeys { it.key!! }
             withContext(Dispatchers.Main) {
                 liveByCategoriesState = UiState.Success(liveByCategory)
                 loadContinueWatching()
+            }
+        }
+    }
+
+    /**
+     * Hidrata automaticamente a capa de uma série na Home quando ela chega sem capa ou com URL quebrada,
+     * buscando a capa/backdrop real no get_series_info do painel e persistindo no catálogo Room.
+     */
+    fun repairSeriesCover(series: SeriesItem) {
+        val seriesId = series.seriesId ?: return
+        if (!attemptedSeriesCoverRepairs.add(seriesId)) return
+        val username = SessionManager.username ?: return
+        val password = SessionManager.password ?: return
+        if (username.isBlank() || password.isBlank()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            seriesCoverRepairSemaphore.acquire()
+            try {
+                val info = repository.getSeriesInfo(username, password, seriesId)?.info ?: return@launch
+                val currentCover = series.cover?.trim()
+                val candidates = buildList {
+                    info.cover?.trim()?.let { add(it) }
+                    info.backdropPath?.forEach { b -> b.trim().let { add(it) } }
+                }.filter { it.startsWith("http://") || it.startsWith("https://") }
+
+                val resolved = candidates.firstOrNull { it != currentCover } ?: candidates.firstOrNull() ?: return@launch
+                if (resolved != currentCover) {
+                    contentDao.updatePosterUrl(
+                        streamId = seriesId.toString(),
+                        type = com.hasanege.materialtv.data.entities.ContentType.SERIES,
+                        profileId = username,
+                        posterUrl = resolved
+                    )
+                }
+            } catch (_: Exception) {
+                // Silencioso para não impactar rolagem da Home
+            } finally {
+                seriesCoverRepairSemaphore.release()
             }
         }
     }

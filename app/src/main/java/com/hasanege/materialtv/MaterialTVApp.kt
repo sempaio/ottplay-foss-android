@@ -265,7 +265,7 @@ fun MaterialTVApp(
         }
     }
 
-    val currentScreen = remember(initialNav) { mutableStateOf(initialNav) }
+    val currentScreen = androidx.compose.runtime.saveable.rememberSaveable(initialNav) { mutableStateOf(initialNav) }
     val bottomNavItems = listOf(
         MainScreen.Home,
         MainScreen.Sports,
@@ -683,7 +683,15 @@ fun HomeScreen(
     onCastClick: () -> Unit = {}
 ) {
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val selectedTabIndexState = remember { mutableIntStateOf(initialTabIndex) }
+    val restoredTabIndex = remember(initialTabIndex, homeViewModel.selectedHomeTabIndex) {
+        homeViewModel.selectedHomeTabIndex.takeIf { it in 0..2 } ?: initialTabIndex
+    }
+    LaunchedEffect(restoredTabIndex) {
+        if (homeViewModel.selectedHomeTabIndex !in 0..2) {
+            homeViewModel.selectedHomeTabIndex = restoredTabIndex
+        }
+    }
+    val selectedTabIndexState = remember { mutableIntStateOf(restoredTabIndex) }
     var selectedTabIndex by selectedTabIndexState
     val tabs = listOf(
         stringResource(R.string.tab_movies),
@@ -691,7 +699,7 @@ fun HomeScreen(
         stringResource(R.string.tab_live_tv)
     )
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(
-        initialPage = initialTabIndex,
+        initialPage = restoredTabIndex,
         pageCount = { tabs.size }
     )
     val scope = rememberCoroutineScope()
@@ -714,6 +722,7 @@ fun HomeScreen(
     
     val animateToTab: (Int) -> Unit = { targetIndex ->
         selectedTabIndex = targetIndex
+        homeViewModel.selectedHomeTabIndex = targetIndex
         scope.launch {
             pagerState.animateScrollToPage(
                 page = targetIndex,
@@ -730,16 +739,20 @@ fun HomeScreen(
         androidx.compose.runtime.snapshotFlow { pagerState.settledPage }.collect { settledPage ->
             if (!pagerState.isScrollInProgress && selectedTabIndex != settledPage) {
                 selectedTabIndex = settledPage
+                homeViewModel.selectedHomeTabIndex = settledPage
             }
         }
     }
 
-    var initialSearchTabIndex by remember { mutableIntStateOf(initialTabIndex) }
+    var initialSearchTabIndex by remember { mutableIntStateOf(restoredTabIndex) }
+    var hadExpandedSearch by remember { mutableStateOf(false) }
 
     LaunchedEffect(isSearchExpanded) {
         if (isSearchExpanded) {
+            hadExpandedSearch = true
             initialSearchTabIndex = selectedTabIndex
-        } else {
+        } else if (hadExpandedSearch) {
+            hadExpandedSearch = false
             animateToTab(initialSearchTabIndex)
         }
     }
@@ -1193,23 +1206,13 @@ fun CategoryScreen(
                                 val allMovies = moviesByCategoriesState.data.values.flatten()
                                 val hiddenSet = viewModel.hiddenCategoryIdsMovies
                                 val customOrder = viewModel.orderedCategoryIdsMovies
-                                val orderMap = customOrder.withIndex().associate { it.value to it.index }
-                                
-                                val filteredData = moviesByCategoriesState.data.entries
-                                    .filter { it.value.isNotEmpty() && !hiddenSet.contains(it.key.categoryId ?: "") }
-                                    .sortedWith { a, b ->
-                                        val posA = orderMap[a.key.categoryId ?: ""]
-                                        val posB = orderMap[b.key.categoryId ?: ""]
-                                        if (posA != null && posB != null) {
-                                            posA.compareTo(posB)
-                                        } else if (posA != null) {
-                                            -1
-                                        } else if (posB != null) {
-                                            1
-                                        } else {
-                                            (a.key.categoryName ?: "").compareTo(b.key.categoryName ?: "", ignoreCase = true)
-                                        }
-                                    }
+                                val filteredData = com.hasanege.materialtv.utils.CatalogRankingUtils.sortCategoryEntries(
+                                    entries = moviesByCategoriesState.data.entries
+                                        .filter { it.value.isNotEmpty() && !hiddenSet.contains(it.key.categoryId ?: "") },
+                                    tab = 0,
+                                    customOrder = customOrder,
+                                    watchedCategoryIds = viewModel.watchedMovieCategoryIds
+                                )
 
                                 // Hero Banner: "İzlemeye DEVAM ET" (Only render item if continueWatchingList is not empty)
                                 if (continueWatchingList.isNotEmpty()) {
@@ -1256,23 +1259,13 @@ fun CategoryScreen(
                                 val allSeries = seriesByCategoriesState.data.values.flatten()
                                 val hiddenSet = viewModel.hiddenCategoryIdsSeries
                                 val customOrder = viewModel.orderedCategoryIdsSeries
-                                val orderMap = customOrder.withIndex().associate { it.value to it.index }
-
-                                val filteredData = seriesByCategoriesState.data.entries
-                                    .filter { it.value.isNotEmpty() && !hiddenSet.contains(it.key.categoryId ?: "") }
-                                    .sortedWith { a, b ->
-                                        val posA = orderMap[a.key.categoryId ?: ""]
-                                        val posB = orderMap[b.key.categoryId ?: ""]
-                                        if (posA != null && posB != null) {
-                                            posA.compareTo(posB)
-                                        } else if (posA != null) {
-                                            -1
-                                        } else if (posB != null) {
-                                            1
-                                        } else {
-                                            (a.key.categoryName ?: "").compareTo(b.key.categoryName ?: "", ignoreCase = true)
-                                        }
-                                    }
+                                val filteredData = com.hasanege.materialtv.utils.CatalogRankingUtils.sortCategoryEntries(
+                                    entries = seriesByCategoriesState.data.entries
+                                        .filter { it.value.isNotEmpty() && !hiddenSet.contains(it.key.categoryId ?: "") },
+                                    tab = 1,
+                                    customOrder = customOrder,
+                                    watchedCategoryIds = viewModel.watchedSeriesCategoryIds
+                                )
 
                                 // Hero Banner: "İzlemeye DEVAM ET" (Only render item if continueWatchingList is not empty)
                                 if (continueWatchingList.isNotEmpty()) {
@@ -1308,6 +1301,9 @@ fun CategoryScreen(
                                         key = { it.seriesId ?: 0 },
                                         onSeeAllClick = {
                                             navController.navigate(Screen.Category.createRoute(category.categoryId, "series", category.categoryName))
+                                        },
+                                        onMissingCover = { seriesItem ->
+                                            viewModel.repairSeriesCover(seriesItem)
                                         }
                                     ) { seriesItem ->
                                         navController.navigate(Screen.SeriesDetail.createRoute(seriesItem.seriesId ?: -1, seriesItem.name ?: ""))
@@ -1323,23 +1319,13 @@ fun CategoryScreen(
                             is UiState.Success -> {
                                 val hiddenSet = viewModel.hiddenCategoryIdsLive
                                 val customOrder = viewModel.orderedCategoryIdsLive
-                                val orderMap = customOrder.withIndex().associate { it.value to it.index }
-
-                                val filteredData = liveByCategoriesState.data.entries
-                                    .filter { it.value.isNotEmpty() && !hiddenSet.contains(it.key.categoryId ?: "") }
-                                    .sortedWith { a, b ->
-                                        val posA = orderMap[a.key.categoryId ?: ""]
-                                        val posB = orderMap[b.key.categoryId ?: ""]
-                                        if (posA != null && posB != null) {
-                                            posA.compareTo(posB)
-                                        } else if (posA != null) {
-                                            -1
-                                        } else if (posB != null) {
-                                            1
-                                        } else {
-                                            (a.key.categoryName ?: "").compareTo(b.key.categoryName ?: "", ignoreCase = true)
-                                        }
-                                    }
+                                val filteredData = com.hasanege.materialtv.utils.CatalogRankingUtils.sortCategoryEntries(
+                                    entries = liveByCategoriesState.data.entries
+                                        .filter { it.value.isNotEmpty() && !hiddenSet.contains(it.key.categoryId ?: "") },
+                                    tab = 2,
+                                    customOrder = customOrder,
+                                    watchedCategoryIds = viewModel.watchedLiveCategoryIds
+                                )
 
                                 // Hero Banner: "İzlemeye DEVAM ET" for Live TV tab (Only render item if continueWatchingList is not empty)
                                 if (continueWatchingList.isNotEmpty()) {
@@ -1976,6 +1962,7 @@ fun SeriesContentRow(
     items: List<SeriesItem>,
     onSeeAllClick: () -> Unit,
     key: ((SeriesItem) -> Any)? = { it.seriesId ?: 0 },
+    onMissingCover: (SeriesItem) -> Unit = {},
     onItemClick: (SeriesItem) -> Unit
 ) {
     if (items.isEmpty()) return
@@ -2078,6 +2065,11 @@ fun SeriesContentRow(
                         )
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+                            LaunchedEffect(item.seriesId, item.cover) {
+                                if (item.cover.isNullOrBlank()) {
+                                    onMissingCover(item)
+                                }
+                            }
                             AsyncImage(
                                 model = ImageRequest.Builder(context)
                                     .data(item.cover)
@@ -2088,6 +2080,7 @@ fun SeriesContentRow(
                                 contentScale = ContentScale.Crop,
                                 error = androidx.compose.ui.res.painterResource(R.drawable.ic_placeholder),
                                 placeholder = androidx.compose.ui.res.painterResource(R.drawable.ic_placeholder),
+                                onError = { onMissingCover(item) },
                                 modifier = Modifier.fillMaxSize()
                             )
                             
@@ -2365,25 +2358,18 @@ fun ManageCategoriesBottomSheet(
         else -> viewModel.orderedCategoryIdsLive
     }
 
-    val sortedCategories = remember(categoryList, customOrder) {
-        if (customOrder.isEmpty()) {
-            categoryList.sortedBy { it.categoryName?.lowercase() ?: "" }
-        } else {
-            val orderMap = customOrder.withIndex().associate { it.value to it.index }
-            categoryList.sortedWith { a, b ->
-                val posA = orderMap[a.categoryId ?: ""]
-                val posB = orderMap[b.categoryId ?: ""]
-                if (posA != null && posB != null) {
-                    posA.compareTo(posB)
-                } else if (posA != null) {
-                    -1
-                } else if (posB != null) {
-                    1
-                } else {
-                    (a.categoryName ?: "").compareTo(b.categoryName ?: "", ignoreCase = true)
-                }
-            }
+    val sortedCategories = remember(categoryList, customOrder, currentTab) {
+        val watchedIds = when (currentTab) {
+            0 -> viewModel.watchedMovieCategoryIds
+            1 -> viewModel.watchedSeriesCategoryIds
+            else -> viewModel.watchedLiveCategoryIds
         }
+        com.hasanege.materialtv.utils.CatalogRankingUtils.sortCategories(
+            categories = categoryList,
+            tab = currentTab,
+            customOrder = customOrder,
+            watchedCategoryIds = watchedIds
+        )
     }
 
     ModalBottomSheet(

@@ -23,11 +23,32 @@ class SeriesDetailViewModel @Inject constructor(
     private val repository: XtreamRepository,
     private val settingsRepository: com.hasanege.materialtv.data.SettingsRepository,
     private val tmdbDao: com.hasanege.materialtv.data.dao.TmdbDao,
-    private val tmdbApiService: com.hasanege.materialtv.network.tmdb.TmdbApiService
+    private val tmdbApiService: com.hasanege.materialtv.network.tmdb.TmdbApiService,
+    private val contentDao: com.hasanege.materialtv.data.dao.ContentDao
 ) : ViewModel() {
 
     var seriesInfoState by mutableStateOf<UiState<SeriesDetailData>>(UiState.Loading)
         private set
+
+    private suspend fun backfillSeriesCover(seriesId: Int, posterUrl: String?) {
+        val cleanPoster = posterUrl?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: return
+        val profileId = com.hasanege.materialtv.network.SessionManager.username ?: return
+        runCatching {
+            val existing = contentDao.getContent(
+                seriesId.toString(),
+                com.hasanege.materialtv.data.entities.ContentType.SERIES,
+                profileId
+            )
+            if (existing != null && existing.posterUrl != cleanPoster) {
+                contentDao.updatePosterUrl(
+                    seriesId.toString(),
+                    com.hasanege.materialtv.data.entities.ContentType.SERIES,
+                    profileId,
+                    cleanPoster
+                )
+            }
+        }
+    }
 
     fun loadSeriesInfo(username: String, password: String, seriesId: Int, initialName: String? = null) {
         viewModelScope.launch {
@@ -36,6 +57,9 @@ class SeriesDetailViewModel @Inject constructor(
                 val seriesInfoResponse = repository.getSeriesInfo(username, password, seriesId)
                 if (seriesInfoResponse != null) {
                     seriesInfoState = UiState.Success(SeriesDetailData(seriesInfoResponse))
+                    val xtreamPoster = seriesInfoResponse.info?.cover?.takeIf { it.startsWith("http") }
+                        ?: seriesInfoResponse.info?.backdropPath?.firstOrNull { it.startsWith("http") }
+                    backfillSeriesCover(seriesId, xtreamPoster)
                     
                     // TMDB Fetch
                     val tmdbKey = settingsRepository.tmdbApiKey.firstOrNull()
@@ -46,6 +70,10 @@ class SeriesDetailViewModel @Inject constructor(
                         if (localTmdb != null) {
                             android.util.Log.d("TMDB_LOG", "Loaded TMDB data from local DB for series '$seriesId': ${localTmdb.title}, Banner: ${localTmdb.backdropPath}")
                             seriesInfoState = UiState.Success(SeriesDetailData(seriesInfoResponse, localTmdb))
+                            localTmdb.posterPath?.takeIf { it.isNotBlank() }?.let { p ->
+                                val full = if (p.startsWith("http")) p else "https://image.tmdb.org/t/p/w500$p"
+                                backfillSeriesCover(seriesId, full)
+                            }
                         } else {
                             var bestMatch: com.hasanege.materialtv.model.tmdb.TmdbTvResult? = null
                             val imdbId = seriesInfoResponse.info?.imdbID?.takeIf { it != "N/A" && it.isNotBlank() }
@@ -139,6 +167,7 @@ class SeriesDetailViewModel @Inject constructor(
                                 )
                                 tmdbDao.insert(newEntity)
                                 seriesInfoState = UiState.Success(SeriesDetailData(seriesInfoResponse, newEntity))
+                                backfillSeriesCover(seriesId, newEntity.posterPath ?: newEntity.backdropPath)
                             } else {
                                 android.util.Log.w("TMDB_LOG", "No TMDB result found for series")
                             }
