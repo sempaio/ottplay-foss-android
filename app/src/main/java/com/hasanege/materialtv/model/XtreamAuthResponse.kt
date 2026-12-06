@@ -50,7 +50,34 @@ data class AuthUserInfo(
     val isTrial: String? = null,
     @SerialName("max_connections")
     val maxConnections: String? = null
-)
+) {
+    companion object {
+        /**
+         * Parser tolerante para user_info de servidores Xtream/M81:
+         * aceita auth/is_trial/max_connections tanto como String quanto como Int/Boolean sem lançar JsonDecodingException.
+         */
+        fun fromJsonObject(obj: kotlinx.serialization.json.JsonObject): AuthUserInfo {
+            fun prim(key: String): String? =
+                (obj[key] as? kotlinx.serialization.json.JsonPrimitive)?.let {
+                    if (it.isString) it.content else it.content.takeIf { c -> c != "null" }
+                }
+
+            val authRaw = prim("auth")
+            val authInt = when {
+                authRaw == null -> 0
+                authRaw.equals("true", ignoreCase = true) -> 1
+                else -> authRaw.toIntOrNull() ?: 0
+            }
+            return AuthUserInfo(
+                auth = authInt,
+                username = prim("username"),
+                status = prim("status"),
+                isTrial = prim("is_trial"),
+                maxConnections = prim("max_connections")
+            )
+        }
+    }
+}
 
 @Serializable
 data class ServerInfo(

@@ -204,13 +204,9 @@ class MainActivity : AppCompatActivity() {
                         SessionManager.initializeM81(normalizedBase, username, password, appSessionToken, deviceId)
                         runCatching {
                             val response = SessionManager.getApiService().authenticate(username, password)
-                            val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
                             val userInfoJson = (response as? kotlinx.serialization.json.JsonObject)?.get("user_info") as? kotlinx.serialization.json.JsonObject
                             userInfoJson?.let {
-                                SessionManager.userInfo = json.decodeFromJsonElement(
-                                    com.hasanege.materialtv.model.AuthUserInfo.serializer(),
-                                    it
-                                )
+                                SessionManager.userInfo = com.hasanege.materialtv.model.AuthUserInfo.fromJsonObject(it)
                             }
                         }
                         com.hasanege.materialtv.navigation.Screen.Main.route

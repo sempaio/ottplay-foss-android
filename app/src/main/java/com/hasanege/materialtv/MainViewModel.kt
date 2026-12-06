@@ -94,11 +94,8 @@ class MainViewModel @Inject constructor(
                 )
 
                 val response = SessionManager.getApiService().authenticate(login, password)
-                val json = Json { ignoreUnknownKeys = true }
                 val userInfoJson = (response as? JsonObject)?.get("user_info") as? JsonObject
-                val authUserInfo = userInfoJson?.let {
-                    json.decodeFromJsonElement(AuthUserInfo.serializer(), it)
-                }
+                val authUserInfo = userInfoJson?.let { AuthUserInfo.fromJsonObject(it) }
 
                 if (authUserInfo?.auth == 1) {
                     SessionManager.userInfo = authUserInfo
@@ -227,12 +224,11 @@ class MainViewModel @Inject constructor(
                 SessionManager.initialize(server, username, password)
                 val apiService = SessionManager.getApiService()
                 val response = apiService.authenticate(user, pass)
-                val json = Json { ignoreUnknownKeys = true }
 
                 if (response is JsonObject && "user_info" in response) {
                     val userInfoJson = response["user_info"]
                     if (userInfoJson is JsonObject) {
-                        val authUserInfo = json.decodeFromJsonElement(AuthUserInfo.serializer(), userInfoJson)
+                        val authUserInfo = AuthUserInfo.fromJsonObject(userInfoJson)
 
                         if (authUserInfo.auth == 1) {
                             credentialsManager.saveCredentials(server, user, pass)
