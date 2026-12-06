@@ -1110,10 +1110,13 @@ internal fun EveryCineFeatureBanner(
     LaunchedEffect(entries.size) {
         if (entries.size > 1) {
             while (true) {
-                delay(5_000L)
+                delay(10_000L)
                 if (!pager.isScrollInProgress) {
                     val next = (pager.currentPage + 1) % entries.size
-                    pager.animateScrollToPage(next)
+                    pager.animateScrollToPage(
+                        page = next,
+                        animationSpec = androidx.compose.animation.core.tween(durationMillis = 700),
+                    )
                 }
             }
         }
