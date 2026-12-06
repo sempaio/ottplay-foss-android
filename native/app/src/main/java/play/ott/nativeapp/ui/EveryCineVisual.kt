@@ -1005,12 +1005,8 @@ internal fun EveryCineArtwork(
         posterFallbackPalettes[index]
     }
 
-    val liveLightBackdrop = remember {
-        Brush.verticalGradient(listOf(Color(0xFFEDF2F8), Color(0xFFD5DFED)))
-    }
     val boxBackgroundModifier = when {
-        kind == MediaKind.LIVE && isBanner -> Modifier
-        kind == MediaKind.LIVE -> Modifier.background(liveLightBackdrop)
+        kind == MediaKind.LIVE -> Modifier
         else -> Modifier.background(Brush.linearGradient(palette))
     }
 
@@ -1044,7 +1040,7 @@ internal fun EveryCineArtwork(
                 if (compactPlaceholder) {
                     Text(
                         initials,
-                        color = if (kind == MediaKind.LIVE) Color(0xFF1E3A5F) else cinemaAccent.copy(alpha = 0.85f),
+                        color = if (kind == MediaKind.LIVE) Color(0xFFA5B4FC) else cinemaAccent.copy(alpha = 0.85f),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1139,8 +1135,8 @@ internal fun EveryCineFeatureBanner(
             val bannerBgModifier = if (isLiveBanner) {
                 Modifier.background(
                     Brush.verticalGradient(
-                        0f to Color(0xFFE6EEF8),
-                        0.58f to Color(0xFFC8D7EB),
+                        0f to Color(0xFF151E30),
+                        0.62f to Color(0xFF0E1422),
                         1f to cinemaBlack,
                     ),
                 )
@@ -1154,16 +1150,16 @@ internal fun EveryCineFeatureBanner(
                     kind = entry?.kind ?: MediaKind.MOVIE,
                     contentScale = if (isLiveBanner) ContentScale.Fit else ContentScale.Crop,
                     modifier = if (isLiveBanner) {
-                        Modifier.fillMaxSize().padding(start = 44.dp, end = 44.dp, top = 74.dp, bottom = 104.dp)
+                        Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 76.dp, bottom = 104.dp)
                     } else {
                         Modifier.fillMaxSize()
                     },
                     isBanner = true,
                 )
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = if (isLiveBanner) .05f else .15f),
+                    0f to Color.Black.copy(alpha = if (isLiveBanner) .08f else .15f),
                     .48f to Color.Black.copy(alpha = .03f),
-                    .76f to cinemaBlack.copy(alpha = if (isLiveBanner) .78f else .55f),
+                    .78f to cinemaBlack.copy(alpha = if (isLiveBanner) .72f else .55f),
                     1f to cinemaBlack,
                 )))
                 if (loading && entry == null) {

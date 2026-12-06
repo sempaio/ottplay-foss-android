@@ -679,17 +679,17 @@ private fun LiveChannelSquareCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        color = Color(0xFFE8EFF8),
+        color = Color(0xFF141B2B),
         shape = RoundedCornerShape(16.dp),
         modifier = modifier
             .aspectRatio(1f)
-            .border(1.dp, Color(0xFF26334D), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF232E45), RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
     ) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xFFEDF2F8), Color(0xFFD5DFED)))),
+                .background(Brush.verticalGradient(listOf(Color(0xFF192338), Color(0xFF111827)))),
         ) {
             EveryCineArtwork(
                 rawUrl = channel.logo,
@@ -698,7 +698,7 @@ private fun LiveChannelSquareCard(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 10.dp, end = 10.dp, top = 26.dp, bottom = 38.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 40.dp),
                 isBanner = true,
                 compactPlaceholder = true,
             )
@@ -801,8 +801,8 @@ internal fun EveryCineChannelDetailDialog(
                                 .padding(top = 12.dp)
                                 .size(220.dp)
                                 .clip(RoundedCornerShape(24.dp))
-                                .background(Brush.verticalGradient(listOf(Color(0xFFEDF2F8), Color(0xFFD5DFED))))
-                                .border(1.dp, Color(0xFF26334D), RoundedCornerShape(24.dp)),
+                                .background(Brush.verticalGradient(listOf(Color(0xFF192338), Color(0xFF111827))))
+                                .border(1.dp, Color(0xFF232E45), RoundedCornerShape(24.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             EveryCineArtwork(
