@@ -86,8 +86,8 @@ internal fun EveryCineVisualApp(
     var selectedLiveCategory by rememberSaveable { mutableStateOf("") }
     var selectedMoviesCategory by rememberSaveable { mutableStateOf("") }
     var selectedSeriesCategory by rememberSaveable { mutableStateOf("") }
-    var moviesShowcaseDepth by rememberSaveable { mutableIntStateOf(6) }
-    var seriesShowcaseDepth by rememberSaveable { mutableIntStateOf(6) }
+    var moviesShowcaseDepth by rememberSaveable { mutableIntStateOf(4) }
+    var seriesShowcaseDepth by rememberSaveable { mutableIntStateOf(4) }
     var searchOpened by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
@@ -463,7 +463,7 @@ internal fun EveryCineVisualApp(
                                         showcaseDepth = moviesShowcaseDepth,
                                         isActivePage = page == EveryCinePage.MOVIES,
                                         onSelectCategory = { browse(MediaKind.MOVIE, it) },
-                                        onLoadMoreCategories = { moviesShowcaseDepth += 6 },
+                                        onLoadMoreCategories = { moviesShowcaseDepth += 4 },
                                         onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
                                     )
                                     EveryCinePage.SERIES -> EveryCineMediaShowcase(
@@ -476,7 +476,7 @@ internal fun EveryCineVisualApp(
                                         showcaseDepth = seriesShowcaseDepth,
                                         isActivePage = page == EveryCinePage.SERIES,
                                         onSelectCategory = { browse(MediaKind.SERIES, it) },
-                                        onLoadMoreCategories = { seriesShowcaseDepth += 6 },
+                                        onLoadMoreCategories = { seriesShowcaseDepth += 4 },
                                         onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
                                     )
                                     EveryCinePage.FAVORITES -> EveryCineFavoritesScreen(
@@ -1959,12 +1959,14 @@ private fun EveryCineMediaShowcase(
             }
         }
         val banners = remember(filteredEntries, recent, kind, watchedIds) {
-            val nonAdult = EveryCineCatalogRanking.rankEntries(
-                filteredEntries.filterNot { EveryCineCatalogRanking.isAdultText(it.name) || EveryCineCatalogRanking.isAdultText(it.group) },
-                kind = kind,
-                watchedIds = watchedIds,
-            )
-            everyCineBannerEntriesForKind(nonAdult, recent, kind)
+            // Amostra rápida para o banner (sem ordenar o catálogo inteiro na UI thread)
+            val sample = filteredEntries
+                .asSequence()
+                .filter { it.logo.isNotBlank() && !EveryCineCatalogRanking.isAdultText(it.group) }
+                .take(40)
+                .toList()
+            val rankedSample = EveryCineCatalogRanking.rankEntries(sample, kind = kind, watchedIds = watchedIds)
+            everyCineBannerEntriesForKind(rankedSample.ifEmpty { filteredEntries.take(20) }, recent, kind)
         }
         val sections = remember(filteredEntries, recent, state.favoriteIds, kind, categories, showcaseDepth, state.lightModeActive, watchedIds) {
             val raw = everyCineKindSections(
@@ -1973,10 +1975,10 @@ private fun EveryCineMediaShowcase(
                 favoriteIds = state.favoriteIds,
                 kind = kind,
                 preferredCategoryOrder = categories,
-                maxCategoryRails = if (state.lightModeActive) minOf(8, maxOf(6, showcaseDepth)) else maxOf(categories.size, showcaseDepth),
+                maxCategoryRails = if (state.lightModeActive) minOf(6, maxOf(4, showcaseDepth)) else maxOf(4, showcaseDepth),
             ).map { section ->
                 if (section.title == "Continuar assistindo") section
-                else section.copy(entries = EveryCineCatalogRanking.rankEntries(section.entries, kind, watchedIds))
+                else section.copy(entries = EveryCineCatalogRanking.rankEntries(section.entries.take(30), kind, watchedIds))
             }
             if (state.lightModeActive) {
                 raw.map { section ->
@@ -1987,14 +1989,16 @@ private fun EveryCineMediaShowcase(
         val canLoadMore = hasRemoteCategories && categories.size > showcaseDepth
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
-        // Carrega automaticamente as próximas categorias ao rolar perto do fim (sem botão manual)
-        LaunchedEffect(listState, canLoadMore, state.isBusy, showcaseDepth) {
+        // Carrega automaticamente o próximo lote (+4) SOMENTE quando o usuário realmente rolar até o fim
+        LaunchedEffect(listState, canLoadMore, state.isBusy, showcaseDepth, sections.size) {
             androidx.compose.runtime.snapshotFlow {
+                val firstVisible = listState.firstVisibleItemIndex
                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                 val total = listState.layoutInfo.totalItemsCount
-                lastVisible to total
-            }.collect { (lastVisible, total) ->
-                if (canLoadMore && !state.isBusy && total > 0 && lastVisible >= total - 3) {
+                Triple(firstVisible, lastVisible, total)
+            }.collect { (firstVisible, lastVisible, total) ->
+                if (canLoadMore && !state.isBusy && sections.size >= 2 && firstVisible > 0 && total > 3 && lastVisible >= total - 2) {
+                    delay(350L)
                     onLoadMoreCategories()
                 }
             }

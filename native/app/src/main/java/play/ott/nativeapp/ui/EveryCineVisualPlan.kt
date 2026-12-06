@@ -9,6 +9,12 @@ import play.ott.nativeapp.data.RecentPlayback
 /** Persistent pages: Home, Live, Movies, Series, Favorites, Downloads, Profile (zero Sports). */
 internal enum class EveryCinePage { HOME, LIVE, MOVIES, SERIES, FAVORITES, DOWNLOADS, PROFILE }
 
+private val liveSuperscriptRegex = Regex("[¹²³⁴*]")
+private val liveQualityTokensRegex = Regex("\\b(4k|uhd|fhd|full\\s*hd|hd|sd|h\\.?265|hevc|h\\.?264|alt|backup|bkp)\\b")
+private val liveSpacesRegex = Regex("\\s+")
+private val liveHdWordRegex = Regex("\\bhd\\b")
+private val liveSdWordRegex = Regex("\\bsd\\b")
+
 /** Deduplica variantes FHD/HD/SD/H.265 de canais ao vivo mantendo a melhor entrada por categoria. */
 internal fun deduplicateLiveEntries(entries: List<MediaEntry>): List<MediaEntry> {
     if (entries.size <= 1) return entries
@@ -16,9 +22,9 @@ internal fun deduplicateLiveEntries(entries: List<MediaEntry>): List<MediaEntry>
     entries.forEach { entry ->
         val cat = entry.group.trim().lowercase()
         val base = entry.name.lowercase()
-            .replace(Regex("[¹²³⁴*]"), " ")
-            .replace(Regex("\\b(4k|uhd|fhd|full\\s*hd|hd|sd|h\\.?265|hevc|h\\.?264|alt|backup|bkp)\\b"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(liveSuperscriptRegex, " ")
+            .replace(liveQualityTokensRegex, " ")
+            .replace(liveSpacesRegex, " ")
             .trim()
         val key = if (base.isBlank()) cat to "id:${entry.id}" else cat to base
         val existing = bestByKey[key]
@@ -36,9 +42,9 @@ private fun liveVariantScore(entry: MediaEntry): Int {
     val isHevc = n.contains("h.265") || n.contains("h265") || n.contains("hevc")
     score += when {
         n.contains("fhd") || n.contains("full hd") -> if (isHevc) 25 else 35
-        Regex("\\bhd\\b").containsMatchIn(n) -> if (isHevc) 20 else 30
+        liveHdWordRegex.containsMatchIn(n) -> if (isHevc) 20 else 30
         n.contains("4k") || n.contains("uhd") -> if (isHevc) 18 else 28
-        Regex("\\bsd\\b").containsMatchIn(n) -> 10
+        liveSdWordRegex.containsMatchIn(n) -> 10
         else -> 15
     }
     return score

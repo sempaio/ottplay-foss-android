@@ -3,20 +3,17 @@ package play.ott.nativeapp.ui
 import play.ott.nativeapp.core.MediaEntry
 import play.ott.nativeapp.core.MediaKind
 import play.ott.nativeapp.core.XtreamGroup
-import java.text.Normalizer
 import java.util.Locale
 
 /**
- * Classificação por popularidade, mais vistos e famosos para o EveryCine:
+ * Classificação ultra-rápida (sem Normalizer/Regex pesados por item) por popularidade,
+ * mais vistos e famosos para o EveryCine:
  * - Conteúdo adulto/+18/pornô fica SEMPRE nas últimas posições em Filmes, Séries e TV ao Vivo.
  * - Categorias e itens são ordenados por relevância/popularidade e histórico assistido (nunca A–Z).
  */
 internal object EveryCineCatalogRanking {
 
-    private val diacriticsRegex = Regex("\\p{InCombiningDiacriticalMarks}+")
-    private val yearRegex = Regex("(19\\d{2}|20\\d{2})")
-
-    private val adultDirectSubstrings = listOf(
+    private val adultDirectSubstrings = arrayOf(
         "+18", "18+", "xxx", "porno", "porn", "adulto", "adultos",
         "erotico", "eroticos", "erotica", "eroticas", "playboy",
         "sextreme", "brazzers", "sex prive", "sexprive", "sexy hot",
@@ -25,26 +22,60 @@ internal object EveryCineCatalogRanking {
         "venus tv", "hot tv", "prive tv", "canal prive", "canais prive",
     )
 
-    private val adultTokenRegex = Regex("(^|[^a-z0-9])(adult|adults|sexy|prive|venus|hot|nsfw)([^a-z0-9]|$)")
+    private val adultTokenWords = arrayOf("adult", "adults", "sexy", "prive", "venus", "hot", "nsfw")
 
-    private val adultSafeExceptions = listOf(
+    private val adultSafeExceptions = arrayOf(
         "adult swim", "hot wheels", "hotel", "hot fuzz", "hot tub",
         "red hot", "super hot", "venus williams", "planeta venus", "planet venus",
     )
 
+    /** Fast ASCII-folding lowercase sem alocar Normalizer nem Regex. */
     fun normalize(text: String?): String {
         if (text.isNullOrBlank()) return ""
-        return diacriticsRegex.replace(Normalizer.normalize(text, Normalizer.Form.NFD), "")
-            .lowercase(Locale.ROOT)
-            .trim()
+        val sb = StringBuilder(text.length)
+        for (ch in text) {
+            val c = ch.lowercaseChar()
+            sb.append(
+                when (c) {
+                    'á', 'à', 'â', 'ã', 'ä' -> 'a'
+                    'é', 'è', 'ê', 'ë' -> 'e'
+                    'í', 'ì', 'î', 'ï' -> 'i'
+                    'ó', 'ò', 'ô', 'õ', 'ö' -> 'o'
+                    'ú', 'ù', 'û', 'ü' -> 'u'
+                    'ç' -> 'c'
+                    'ñ' -> 'n'
+                    else -> c
+                }
+            )
+        }
+        return sb.toString().trim()
     }
 
     fun isAdultText(text: String?): Boolean {
         val norm = normalize(text)
         if (norm.isEmpty()) return false
-        if (adultSafeExceptions.any { norm.contains(it) }) return false
-        if (adultDirectSubstrings.any { norm.contains(it) }) return true
-        return adultTokenRegex.containsMatchIn(norm)
+        for (ex in adultSafeExceptions) {
+            if (norm.contains(ex)) return false
+        }
+        for (sub in adultDirectSubstrings) {
+            if (norm.contains(sub)) return true
+        }
+        for (word in adultTokenWords) {
+            if (containsWholeWord(norm, word)) return true
+        }
+        return false
+    }
+
+    private fun containsWholeWord(text: String, word: String): Boolean {
+        var idx = text.indexOf(word)
+        while (idx >= 0) {
+            val leftOk = idx == 0 || !text[idx - 1].isLetterOrDigit()
+            val end = idx + word.length
+            val rightOk = end >= text.length || !text[end].isLetterOrDigit()
+            if (leftOk && rightOk) return true
+            idx = text.indexOf(word, idx + 1)
+        }
+        return false
     }
 
     fun categoryPopularityScore(name: String, kind: MediaKind): Int {
@@ -84,22 +115,16 @@ internal object EveryCineCatalogRanking {
         kind: MediaKind,
         watchedGroupNames: Set<String> = emptySet(),
     ): List<XtreamGroup> {
-        val watchedNorm = watchedGroupNames.map { normalize(it) }.toSet()
-        return groups.sortedWith { a, b ->
-            val adultA = isAdultText(a.name)
-            val adultB = isAdultText(b.name)
-            if (adultA != adultB) return@sortedWith if (adultA) 1 else -1
-
-            val watchedA = normalize(a.name) in watchedNorm
-            val watchedB = normalize(b.name) in watchedNorm
-            if (watchedA != watchedB) return@sortedWith if (watchedA) -1 else 1
-
-            val scoreA = categoryPopularityScore(a.name, kind)
-            val scoreB = categoryPopularityScore(b.name, kind)
-            if (scoreA != scoreB) return@sortedWith scoreB.compareTo(scoreA)
-
-            a.name.compareTo(b.name, ignoreCase = true)
+        if (groups.size <= 1) return groups
+        val watchedNorm = watchedGroupNames.mapTo(HashSet()) { normalize(it) }
+        val scored = groups.map { g ->
+            val adult = isAdultText(g.name)
+            val watched = normalize(g.name) in watchedNorm
+            val score = if (adult) -100_000 else categoryPopularityScore(g.name, kind)
+            Triple(g, (if (adult) -1_000_000 else 0) + (if (watched) 10_000 else 0) + score, g.name)
         }
+        return scored.sortedWith(compareByDescending<Triple<XtreamGroup, Int, String>> { it.second }.thenBy { it.third.lowercase(Locale.ROOT) })
+            .map { it.first }
     }
 
     fun rankEntries(
@@ -107,6 +132,7 @@ internal object EveryCineCatalogRanking {
         kind: MediaKind,
         watchedIds: Set<String> = emptySet(),
     ): List<MediaEntry> {
+        if (entries.size <= 1) return entries
         return entries.sortedByDescending { entryScore(it, kind, watchedIds) }
     }
 
@@ -128,7 +154,7 @@ internal object EveryCineCatalogRanking {
             if (entry.logo.isNotBlank()) score += 40.0
             if (hasAny(norm, "fhd", "4k", "uhd")) score += 15.0
         } else {
-            val year = yearRegex.findAll(entry.name).lastOrNull()?.value?.toIntOrNull() ?: 0
+            val year = extractRecentYearFast(entry.name)
             score += when {
                 year >= 2026 -> 300.0
                 year == 2025 -> 260.0
@@ -140,11 +166,32 @@ internal object EveryCineCatalogRanking {
             }
             if (entry.logo.isNotBlank()) score += 50.0
             if (entry.description.isNotBlank()) score += 20.0
-            val numericId = entry.id.filter { it.isDigit() }.toLongOrNull() ?: 0L
-            if (numericId > 0L) score += (numericId.toDouble() / 1_000_000.0).coerceAtMost(40.0)
         }
         return score
     }
 
-    private fun hasAny(text: String, vararg keywords: String): Boolean = keywords.any { text.contains(it) }
+    /** Extrai ano 19xx/20xx sem Regex (zero alocação). */
+    private fun extractRecentYearFast(text: String): Int {
+        val len = text.length
+        if (len < 4) return 0
+        for (i in len - 4 downTo 0) {
+            val c0 = text[i]
+            val c1 = text[i + 1]
+            if ((c0 == '2' && c1 == '0') || (c0 == '1' && c1 == '9')) {
+                val c2 = text[i + 2]
+                val c3 = text[i + 3]
+                if (c2 in '0'..'9' && c3 in '0'..'9') {
+                    return (c0 - '0') * 1000 + (c1 - '0') * 100 + (c2 - '0') * 10 + (c3 - '0')
+                }
+            }
+        }
+        return 0
+    }
+
+    private fun hasAny(text: String, vararg keywords: String): Boolean {
+        for (kw in keywords) {
+            if (text.contains(kw)) return true
+        }
+        return false
+    }
 }

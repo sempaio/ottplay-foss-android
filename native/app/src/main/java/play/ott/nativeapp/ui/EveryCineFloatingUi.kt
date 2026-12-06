@@ -404,7 +404,7 @@ internal fun EveryCineLiveShowcase(
             watchedGroupNames = watchedGroupNames,
         )
     }
-    var liveShowcaseDepth by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(8) }
+    var liveShowcaseDepth by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(4) }
     val categories = remember(remoteLiveGroups, state.entries, watchedGroupNames) {
         if (remoteLiveGroups.isNotEmpty()) {
             remoteLiveGroups.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -419,9 +419,14 @@ internal fun EveryCineLiveShowcase(
         }
     }
 
-    val selectedRemoteIds = remember(remoteLiveGroups, selectedCategory, liveShowcaseDepth) {
+    val selectedRemoteIds = remember(remoteLiveGroups, selectedCategory, liveShowcaseDepth, state.entries) {
         if (selectedCategory.isBlank()) {
-            remoteLiveGroups.take(liveShowcaseDepth).map { it.id }
+            everyCineShowcaseGroupIdsToLoad(
+                remoteGroups = remoteLiveGroups,
+                loadedEntries = state.entries,
+                kind = MediaKind.LIVE,
+                desiredCategoryCount = liveShowcaseDepth,
+            )
         } else {
             remoteLiveGroups.filter { it.name.equals(selectedCategory, ignoreCase = true) }.map { it.id }
         }
@@ -432,23 +437,25 @@ internal fun EveryCineLiveShowcase(
         }
     }
 
-    val allLive = remember(state.entries, search, watchedIds) {
+    val allLive = remember(state.entries, search) {
         val raw = state.entries.filter { entry ->
             entry.kind == MediaKind.LIVE &&
                 (search.isBlank() || entry.name.contains(search, ignoreCase = true) || entry.group.contains(search, ignoreCase = true))
         }
-        EveryCineCatalogRanking.rankEntries(deduplicateLiveEntries(raw), MediaKind.LIVE, watchedIds)
+        deduplicateLiveEntries(raw)
     }
 
     val liveRecent = remember(recent) {
         recent.map { it.entry }.filter { it.kind == MediaKind.LIVE }.distinctBy { it.id }.take(12)
     }
 
-    val liveBanners = remember(allLive) {
-        allLive
-            .filterNot { EveryCineCatalogRanking.isAdultText(it.name) || EveryCineCatalogRanking.isAdultText(it.group) }
-            .filter { it.logo.isNotBlank() }
-            .take(6)
+    val liveBanners = remember(allLive, watchedIds) {
+        val sample = allLive
+            .asSequence()
+            .filter { it.logo.isNotBlank() && !EveryCineCatalogRanking.isAdultText(it.group) }
+            .take(40)
+            .toList()
+        EveryCineCatalogRanking.rankEntries(sample, MediaKind.LIVE, watchedIds).take(6)
     }
 
     if (selectedCategory.isNotBlank()) {
@@ -504,7 +511,7 @@ internal fun EveryCineLiveShowcase(
         return
     }
 
-    val groupedSections = remember(allLive, categories) {
+    val groupedSections = remember(allLive, categories, watchedIds) {
         val grouped = LinkedHashMap<String, MutableList<MediaEntry>>()
         allLive.forEach { ch ->
             val g = ch.group.trim().ifBlank { "Canais ao Vivo" }
@@ -515,11 +522,13 @@ internal fun EveryCineLiveShowcase(
         categories.forEach { cat ->
             val match = grouped.entries.firstOrNull { it.key.equals(cat, ignoreCase = true) }
             if (match != null && seen.add(match.key.lowercase())) {
-                ordered.add(match.key to match.value)
+                ordered.add(match.key to EveryCineCatalogRanking.rankEntries(match.value.take(30), MediaKind.LIVE, watchedIds))
             }
         }
         grouped.forEach { (k, v) ->
-            if (seen.add(k.lowercase())) ordered.add(k to v)
+            if (seen.add(k.lowercase())) {
+                ordered.add(k to EveryCineCatalogRanking.rankEntries(v.take(30), MediaKind.LIVE, watchedIds))
+            }
         }
         ordered
     }
@@ -527,15 +536,17 @@ internal fun EveryCineLiveShowcase(
     val canLoadMoreLive = remoteLiveGroups.size > liveShowcaseDepth
     val liveListState = androidx.compose.foundation.lazy.rememberLazyListState()
 
-    // Carrega automaticamente todas as categorias ao vivo conforme o usuário rola
-    LaunchedEffect(liveListState, canLoadMoreLive, state.isBusy, liveShowcaseDepth) {
+    // Carrega automaticamente o próximo lote (+4) SOMENTE quando o usuário realmente rolar até o fim
+    LaunchedEffect(liveListState, canLoadMoreLive, state.isBusy, liveShowcaseDepth, groupedSections.size) {
         androidx.compose.runtime.snapshotFlow {
+            val firstVisible = liveListState.firstVisibleItemIndex
             val lastVisible = liveListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             val total = liveListState.layoutInfo.totalItemsCount
-            lastVisible to total
-        }.collect { (lastVisible, total) ->
-            if (canLoadMoreLive && !state.isBusy && total > 0 && lastVisible >= total - 3) {
-                liveShowcaseDepth += 8
+            Triple(firstVisible, lastVisible, total)
+        }.collect { (firstVisible, lastVisible, total) ->
+            if (canLoadMoreLive && !state.isBusy && groupedSections.size >= 2 && firstVisible > 0 && total > 3 && lastVisible >= total - 2) {
+                delay(350L)
+                liveShowcaseDepth += 4
             }
         }
     }
