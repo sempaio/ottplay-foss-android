@@ -20,8 +20,8 @@ internal fun deduplicateLiveEntries(entries: List<MediaEntry>): List<MediaEntry>
     if (entries.size <= 1) return entries
     val bestByKey = LinkedHashMap<Pair<String, String>, MediaEntry>(entries.size)
     entries.forEach { entry ->
-        val cat = entry.group.trim().lowercase()
-        val base = entry.name.lowercase()
+        val cat = EveryCineCatalogRanking.normalize(entry.group)
+        val base = EveryCineCatalogRanking.normalize(entry.name)
             .replace(liveSuperscriptRegex, " ")
             .replace(liveQualityTokensRegex, " ")
             .replace(liveSpacesRegex, " ")

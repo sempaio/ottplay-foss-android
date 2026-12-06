@@ -437,25 +437,54 @@ internal fun EveryCineLiveShowcase(
         }
     }
 
-    val allLive = remember(state.entries, search) {
-        val raw = state.entries.filter { entry ->
-            entry.kind == MediaKind.LIVE &&
-                (search.isBlank() || entry.name.contains(search, ignoreCase = true) || entry.group.contains(search, ignoreCase = true))
+    val computedLive by androidx.compose.runtime.produceState(
+        initialValue = Triple(
+            emptyList<MediaEntry>(),
+            emptyList<MediaEntry>(),
+            emptyList<Pair<String, List<MediaEntry>>>(),
+        ),
+        state.entries, search, categories, watchedIds,
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val raw = state.entries.filter { entry ->
+                entry.kind == MediaKind.LIVE &&
+                    (search.isBlank() || entry.name.contains(search, ignoreCase = true) || entry.group.contains(search, ignoreCase = true))
+            }
+            val deduped = deduplicateLiveEntries(raw)
+            val sample = deduped
+                .asSequence()
+                .filter { it.logo.isNotBlank() && !EveryCineCatalogRanking.isAdultText(it.group) }
+                .take(40)
+                .toList()
+            val banners = EveryCineCatalogRanking.rankEntries(sample, MediaKind.LIVE, watchedIds).take(6)
+
+            val grouped = LinkedHashMap<String, MutableList<MediaEntry>>()
+            deduped.forEach { ch ->
+                val g = ch.group.trim().ifBlank { "Canais ao Vivo" }
+                grouped.getOrPut(g) { mutableListOf() }.add(ch)
+            }
+            val ordered = mutableListOf<Pair<String, List<MediaEntry>>>()
+            val seen = HashSet<String>()
+            categories.forEach { cat ->
+                val match = grouped.entries.firstOrNull { it.key.equals(cat, ignoreCase = true) }
+                if (match != null && seen.add(match.key.lowercase())) {
+                    ordered.add(match.key to EveryCineCatalogRanking.rankEntries(match.value.take(30), MediaKind.LIVE, watchedIds))
+                }
+            }
+            grouped.forEach { (k, v) ->
+                if (seen.add(k.lowercase())) {
+                    ordered.add(k to EveryCineCatalogRanking.rankEntries(v.take(30), MediaKind.LIVE, watchedIds))
+                }
+            }
+            Triple(deduped, banners, ordered)
         }
-        deduplicateLiveEntries(raw)
     }
+    val allLive = computedLive.first
+    val liveBanners = computedLive.second
+    val groupedSections = computedLive.third
 
     val liveRecent = remember(recent) {
         recent.map { it.entry }.filter { it.kind == MediaKind.LIVE }.distinctBy { it.id }.take(12)
-    }
-
-    val liveBanners = remember(allLive, watchedIds) {
-        val sample = allLive
-            .asSequence()
-            .filter { it.logo.isNotBlank() && !EveryCineCatalogRanking.isAdultText(it.group) }
-            .take(40)
-            .toList()
-        EveryCineCatalogRanking.rankEntries(sample, MediaKind.LIVE, watchedIds).take(6)
     }
 
     if (selectedCategory.isNotBlank()) {
@@ -509,28 +538,6 @@ internal fun EveryCineLiveShowcase(
             }
         }
         return
-    }
-
-    val groupedSections = remember(allLive, categories, watchedIds) {
-        val grouped = LinkedHashMap<String, MutableList<MediaEntry>>()
-        allLive.forEach { ch ->
-            val g = ch.group.trim().ifBlank { "Canais ao Vivo" }
-            grouped.getOrPut(g) { mutableListOf() }.add(ch)
-        }
-        val ordered = mutableListOf<Pair<String, List<MediaEntry>>>()
-        val seen = HashSet<String>()
-        categories.forEach { cat ->
-            val match = grouped.entries.firstOrNull { it.key.equals(cat, ignoreCase = true) }
-            if (match != null && seen.add(match.key.lowercase())) {
-                ordered.add(match.key to EveryCineCatalogRanking.rankEntries(match.value.take(30), MediaKind.LIVE, watchedIds))
-            }
-        }
-        grouped.forEach { (k, v) ->
-            if (seen.add(k.lowercase())) {
-                ordered.add(k to EveryCineCatalogRanking.rankEntries(v.take(30), MediaKind.LIVE, watchedIds))
-            }
-        }
-        ordered
     }
 
     val canLoadMoreLive = remoteLiveGroups.size > liveShowcaseDepth

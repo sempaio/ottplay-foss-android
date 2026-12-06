@@ -1958,34 +1958,40 @@ private fun EveryCineMediaShowcase(
                 it.kind == kind && (search.isBlank() || it.name.contains(search, ignoreCase = true))
             }
         }
-        val banners = remember(filteredEntries, recent, kind, watchedIds) {
-            // Amostra rápida para o banner (sem ordenar o catálogo inteiro na UI thread)
-            val sample = filteredEntries
-                .asSequence()
-                .filter { it.logo.isNotBlank() && !EveryCineCatalogRanking.isAdultText(it.group) }
-                .take(40)
-                .toList()
-            val rankedSample = EveryCineCatalogRanking.rankEntries(sample, kind = kind, watchedIds = watchedIds)
-            everyCineBannerEntriesForKind(rankedSample.ifEmpty { filteredEntries.take(20) }, recent, kind)
-        }
-        val sections = remember(filteredEntries, recent, state.favoriteIds, kind, categories, showcaseDepth, state.lightModeActive, watchedIds) {
-            val raw = everyCineKindSections(
-                entries = filteredEntries,
-                recent = recent,
-                favoriteIds = state.favoriteIds,
-                kind = kind,
-                preferredCategoryOrder = categories,
-                maxCategoryRails = if (state.lightModeActive) minOf(6, maxOf(4, showcaseDepth)) else maxOf(4, showcaseDepth),
-            ).map { section ->
-                if (section.title == "Continuar assistindo") section
-                else section.copy(entries = EveryCineCatalogRanking.rankEntries(section.entries.take(30), kind, watchedIds))
-            }
-            if (state.lightModeActive) {
-                raw.map { section ->
-                    section.copy(entries = section.entries.take(play.ott.nativeapp.data.LightModePolicy.LIGHT_MAX_SHELF_ITEMS))
+        val computedShowcase by produceState(
+            initialValue = Pair(emptyList<MediaEntry>(), emptyList<EveryCineSection>()),
+            filteredEntries, recent, state.favoriteIds, kind, categories, showcaseDepth, state.lightModeActive, watchedIds,
+        ) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val sample = filteredEntries
+                    .asSequence()
+                    .filter { it.logo.isNotBlank() && !EveryCineCatalogRanking.isAdultText(it.group) }
+                    .take(40)
+                    .toList()
+                val rankedSample = EveryCineCatalogRanking.rankEntries(sample, kind = kind, watchedIds = watchedIds)
+                val computedBanners = everyCineBannerEntriesForKind(rankedSample.ifEmpty { filteredEntries.take(20) }, recent, kind)
+
+                val raw = everyCineKindSections(
+                    entries = filteredEntries,
+                    recent = recent,
+                    favoriteIds = state.favoriteIds,
+                    kind = kind,
+                    preferredCategoryOrder = categories,
+                    maxCategoryRails = if (state.lightModeActive) minOf(6, maxOf(4, showcaseDepth)) else maxOf(4, showcaseDepth),
+                ).map { section ->
+                    if (section.title == "Continuar assistindo") section
+                    else section.copy(entries = EveryCineCatalogRanking.rankEntries(section.entries.take(30), kind, watchedIds))
                 }
-            } else raw
+                val computedSections = if (state.lightModeActive) {
+                    raw.map { section ->
+                        section.copy(entries = section.entries.take(play.ott.nativeapp.data.LightModePolicy.LIGHT_MAX_SHELF_ITEMS))
+                    }
+                } else raw
+                computedBanners to computedSections
+            }
         }
+        val banners = computedShowcase.first
+        val sections = computedShowcase.second
         val canLoadMore = hasRemoteCategories && categories.size > showcaseDepth
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
