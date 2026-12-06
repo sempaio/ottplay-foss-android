@@ -33,7 +33,9 @@ class RequestPolicyTest {
         assertEquals(signed, RequestPolicy.requireStreamUrl(signed))
         val bundled = "android.resource://play.ott.nativeapp/2131689472"
         assertEquals(bundled, RequestPolicy.requireStreamUrl(bundled))
-        listOf("file:///private", "javascript:secret", "https:///path", "https://user:secret@example.test/x").forEach { url ->
+        val offlineFile = "file:///data/user/0/br.starlink.iptv/files/offline_downloads/vod_123.mp4"
+        assertEquals(offlineFile, RequestPolicy.requireStreamUrl(offlineFile))
+        listOf("file:///private", "file:///data/offline_downloads/../private", "javascript:secret", "https:///path", "https://user:secret@example.test/x").forEach { url ->
             val error = assertThrows(IllegalArgumentException::class.java) { RequestPolicy.requireStreamUrl(url) }
             assertFalse(error.message.orEmpty().contains("secret"))
         }

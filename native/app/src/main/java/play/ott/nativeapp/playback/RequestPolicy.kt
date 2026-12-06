@@ -14,8 +14,13 @@ internal object RequestPolicy {
         val uri = try { URI(value) } catch (_: Exception) { null }
         val scheme = uri?.scheme?.lowercase(Locale.ROOT)
         val network = scheme in setOf("http", "https") && !uri?.host.isNullOrBlank() && uri.rawUserInfo == null
-        val local = scheme in setOf("android.resource", "rawresource", "content") && !uri?.path.isNullOrBlank()
-        require(uri != null && (network || local)) {
+        val path = uri?.path.orEmpty()
+        val local = scheme in setOf("android.resource", "rawresource", "content") && path.isNotBlank()
+        val offlineDownloadFile = scheme == "file" &&
+            uri?.host.isNullOrBlank() &&
+            path.contains("/offline_downloads/") &&
+            !path.contains("..")
+        require(uri != null && (network || local || offlineDownloadFile)) {
             "Use an HTTP(S), Android resource or content URL without embedded user information"
         }
         if (network) transportPolicy.requireHttpUrl(value)

@@ -86,8 +86,8 @@ internal fun EveryCineVisualApp(
     var selectedLiveCategory by rememberSaveable { mutableStateOf("") }
     var selectedMoviesCategory by rememberSaveable { mutableStateOf("") }
     var selectedSeriesCategory by rememberSaveable { mutableStateOf("") }
-    var moviesShowcaseDepth by rememberSaveable { mutableIntStateOf(4) }
-    var seriesShowcaseDepth by rememberSaveable { mutableIntStateOf(4) }
+    var moviesShowcaseDepth by rememberSaveable { mutableIntStateOf(6) }
+    var seriesShowcaseDepth by rememberSaveable { mutableIntStateOf(6) }
     var searchOpened by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
@@ -463,7 +463,7 @@ internal fun EveryCineVisualApp(
                                         showcaseDepth = moviesShowcaseDepth,
                                         isActivePage = page == EveryCinePage.MOVIES,
                                         onSelectCategory = { browse(MediaKind.MOVIE, it) },
-                                        onLoadMoreCategories = { moviesShowcaseDepth += 4 },
+                                        onLoadMoreCategories = { moviesShowcaseDepth += 6 },
                                         onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
                                     )
                                     EveryCinePage.SERIES -> EveryCineMediaShowcase(
@@ -476,7 +476,7 @@ internal fun EveryCineVisualApp(
                                         showcaseDepth = seriesShowcaseDepth,
                                         isActivePage = page == EveryCinePage.SERIES,
                                         onSelectCategory = { browse(MediaKind.SERIES, it) },
-                                        onLoadMoreCategories = { seriesShowcaseDepth += 4 },
+                                        onLoadMoreCategories = { seriesShowcaseDepth += 6 },
                                         onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
                                     )
                                     EveryCinePage.FAVORITES -> EveryCineFavoritesScreen(
@@ -1107,7 +1107,7 @@ internal fun EveryCineArtwork(
 }
 
 @Composable
-private fun EveryCineFeatureBanner(
+internal fun EveryCineFeatureBanner(
     entries: List<MediaEntry>,
     onClick: (MediaEntry?) -> Unit,
     eyebrow: String = "STARLINK  •  PARA VOCÊ",
@@ -1116,20 +1116,36 @@ private fun EveryCineFeatureBanner(
     loadingLabel: String = "Carregando catálogo...",
 ) {
     val screenHeight = LocalConfiguration.current.screenHeightDp
-    val heroHeight = if (screenHeight < 420) 190.dp else 454.dp
+    val heroHeight = if (screenHeight < 420) 190.dp else 420.dp
     val pager = rememberPagerState(pageCount = { maxOf(1, entries.size) })
+    LaunchedEffect(entries.size) {
+        if (entries.size > 1) {
+            while (true) {
+                delay(5_000L)
+                if (!pager.isScrollInProgress) {
+                    val next = (pager.currentPage + 1) % entries.size
+                    pager.animateScrollToPage(next)
+                }
+            }
+        }
+    }
     Box(Modifier.fillMaxWidth().height(heroHeight).testTag("everycine-feature-banner")) {
         HorizontalPager(
             state = pager, modifier = Modifier.fillMaxSize().testTag("everycine-feature-pager"),
         ) { index ->
             val entry = entries.getOrNull(index)
-            Box(Modifier.fillMaxSize().background(cinemaPanel).clickable { onClick(entry) }) {
+            val isLiveBanner = entry?.kind == MediaKind.LIVE
+            Box(Modifier.fillMaxSize().background(if (isLiveBanner) Color(0xFF101829) else cinemaPanel).clickable { onClick(entry) }) {
                 EveryCineArtwork(
                     rawUrl = entry?.logo.orEmpty(),
                     title = entry?.name ?: emptyHeadline,
                     kind = entry?.kind ?: MediaKind.MOVIE,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    contentScale = if (isLiveBanner) ContentScale.Fit else ContentScale.Crop,
+                    modifier = if (isLiveBanner) {
+                        Modifier.fillMaxSize().padding(horizontal = 44.dp, vertical = 64.dp)
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
                     isBanner = true,
                 )
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
@@ -1203,8 +1219,9 @@ private fun EveryCinePoster(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(134f / 186f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(cinemaPanel),
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF141B2B))
+                .border(1.dp, Color(0xFF232E45), RoundedCornerShape(12.dp)),
         ) {
             EveryCineArtwork(
                 rawUrl = entry.logo,
@@ -1214,14 +1231,25 @@ private fun EveryCinePoster(
                 modifier = Modifier.fillMaxSize(),
             )
             if (entry.kind == MediaKind.SERIES) Text(
-                "SÉRIE", color = cinemaWhite, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.BottomStart)
-                    .background(Color.Black.copy(alpha = .72f), RoundedCornerShape(topEnd = 6.dp))
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                "SÉRIE", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.4.sp,
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Color(0xFF1A4373).copy(alpha = 0.92f))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
             )
         }
-        Text(entry.name, modifier = Modifier.padding(top = 7.dp),
-            color = cinemaWhite, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            entry.name,
+            modifier = Modifier.padding(top = 7.dp, start = 2.dp, end = 2.dp),
+            color = Color(0xFFF2F5FA),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.1).sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1865,16 +1893,33 @@ private fun EveryCineMediaShowcase(
     val emptyHeadline = if (isSeries) "As melhores séries no STARLINK" else "Os melhores filmes no STARLINK"
     val loadingLabel = if (isSeries) "Carregando séries..." else "Carregando filmes..."
 
-    val remoteKindGroups = remember(state.xtreamGroups, kind) {
-        state.xtreamGroups.filter { it.kind == kind && it.name.isNotBlank() }
+    val watchedGroupNames = remember(recent, kind) {
+        recent.map { it.entry }
+            .filter { it.kind == kind || (kind == MediaKind.SERIES && it.kind == MediaKind.EPISODE) }
+            .map { it.group.trim() }
+            .filter { it.isNotBlank() }
+            .toSet()
+    }
+    val watchedIds = remember(recent) { recent.map { it.entry.id }.toSet() }
+    val remoteKindGroups = remember(state.xtreamGroups, kind, watchedGroupNames) {
+        EveryCineCatalogRanking.rankXtreamGroups(
+            groups = state.xtreamGroups.filter { it.kind == kind && it.name.isNotBlank() },
+            kind = kind,
+            watchedGroupNames = watchedGroupNames,
+        )
     }
     val hasRemoteCategories = remoteKindGroups.isNotEmpty()
-    val categories = remember(remoteKindGroups, state.entries, kind) {
+    val categories = remember(remoteKindGroups, state.entries, kind, watchedGroupNames) {
         if (remoteKindGroups.isNotEmpty()) {
             remoteKindGroups.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
         } else {
-            state.entries.filter { it.kind == kind }
+            val rawNames = state.entries.filter { it.kind == kind }
                 .map { it.group.trim() }.filter { it.isNotEmpty() }.distinct()
+            EveryCineCatalogRanking.rankXtreamGroups(
+                groups = rawNames.mapIndexed { idx, n -> play.ott.nativeapp.core.XtreamGroup(idx.toString(), n, kind) },
+                kind = kind,
+                watchedGroupNames = watchedGroupNames,
+            ).map { it.name }
         }
     }
 
@@ -1913,18 +1958,26 @@ private fun EveryCineMediaShowcase(
                 it.kind == kind && (search.isBlank() || it.name.contains(search, ignoreCase = true))
             }
         }
-        val banners = remember(filteredEntries, recent, kind) {
-            everyCineBannerEntriesForKind(filteredEntries, recent, kind)
+        val banners = remember(filteredEntries, recent, kind, watchedIds) {
+            val nonAdult = EveryCineCatalogRanking.rankEntries(
+                filteredEntries.filterNot { EveryCineCatalogRanking.isAdultText(it.name) || EveryCineCatalogRanking.isAdultText(it.group) },
+                kind = kind,
+                watchedIds = watchedIds,
+            )
+            everyCineBannerEntriesForKind(nonAdult, recent, kind)
         }
-        val sections = remember(filteredEntries, recent, state.favoriteIds, kind, categories, showcaseDepth, state.lightModeActive) {
+        val sections = remember(filteredEntries, recent, state.favoriteIds, kind, categories, showcaseDepth, state.lightModeActive, watchedIds) {
             val raw = everyCineKindSections(
                 entries = filteredEntries,
                 recent = recent,
                 favoriteIds = state.favoriteIds,
                 kind = kind,
                 preferredCategoryOrder = categories,
-                maxCategoryRails = if (state.lightModeActive) minOf(6, maxOf(4, showcaseDepth)) else maxOf(12, showcaseDepth),
-            )
+                maxCategoryRails = if (state.lightModeActive) minOf(8, maxOf(6, showcaseDepth)) else maxOf(categories.size, showcaseDepth),
+            ).map { section ->
+                if (section.title == "Continuar assistindo") section
+                else section.copy(entries = EveryCineCatalogRanking.rankEntries(section.entries, kind, watchedIds))
+            }
             if (state.lightModeActive) {
                 raw.map { section ->
                     section.copy(entries = section.entries.take(play.ott.nativeapp.data.LightModePolicy.LIGHT_MAX_SHELF_ITEMS))
@@ -1932,14 +1985,29 @@ private fun EveryCineMediaShowcase(
             } else raw
         }
         val canLoadMore = hasRemoteCategories && categories.size > showcaseDepth
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+        // Carrega automaticamente as próximas categorias ao rolar perto do fim (sem botão manual)
+        LaunchedEffect(listState, canLoadMore, state.isBusy, showcaseDepth) {
+            androidx.compose.runtime.snapshotFlow {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                val total = listState.layoutInfo.totalItemsCount
+                lastVisible to total
+            }.collect { (lastVisible, total) ->
+                if (canLoadMore && !state.isBusy && total > 0 && lastVisible >= total - 3) {
+                    onLoadMoreCategories()
+                }
+            }
+        }
 
         LazyColumn(
-            Modifier.fillMaxSize().testTag(screenTag),
-            contentPadding = PaddingValues(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            state = listState,
+            modifier = Modifier.fillMaxSize().testTag(screenTag),
+            contentPadding = PaddingValues(bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             if (state.isBusy && banners.isEmpty()) item(key = "top-loading-bar") {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF33D4FF))
             }
             item(key = "banner") {
                 EveryCineFeatureBanner(
@@ -1955,19 +2023,20 @@ private fun EveryCineMediaShowcase(
                 )
             }
             if (state.isBusy && banners.isNotEmpty()) item(key = "loading-bar") {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF33D4FF))
             }
             if (categories.isNotEmpty()) item(key = "categories") {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text(
                         "Explore as categorias",
                         color = cinemaWhite,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        modifier = Modifier.padding(start = 12.dp),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 19.sp,
+                        letterSpacing = (-0.3).sp,
+                        modifier = Modifier.padding(start = 14.dp),
                     )
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         item(key = "all") {
@@ -1986,23 +2055,25 @@ private fun EveryCineMediaShowcase(
                     section.entries.any { it.group.trim().equals(section.title, ignoreCase = true) }
                 Column(Modifier.fillMaxWidth().testTag("everycine-section-" + section.title)) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             section.title,
                             Modifier.weight(1f),
                             color = cinemaWhite,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.3).sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (canOpenAll) {
                             Text(
                                 "Ver tudo",
-                                color = cinemaGrey,
+                                color = Color(0xFF33D4FF),
                                 fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
                                 modifier = Modifier.clickable {
                                     if (isProfileSection) {
                                         onOpenProfile()
@@ -2013,9 +2084,9 @@ private fun EveryCineMediaShowcase(
                             )
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(12.dp))
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(section.entries, key = { it.sourceId + ":" + it.id }) { entry ->
@@ -2024,9 +2095,9 @@ private fun EveryCineMediaShowcase(
                     }
                 }
             }
-            if (canLoadMore && !state.isBusy) item(key = "load-more") {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
-                    EveryCineCategoryChip("Carregar mais categorias", false, onClick = onLoadMoreCategories)
+            if (canLoadMore && state.isBusy) item(key = "auto-loading-more") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color(0xFF33D4FF), strokeWidth = 2.5.dp, modifier = Modifier.size(26.dp))
                 }
             }
             if (sections.isEmpty()) item(key = "empty-state") {

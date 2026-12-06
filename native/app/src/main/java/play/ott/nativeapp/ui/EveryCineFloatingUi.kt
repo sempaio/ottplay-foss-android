@@ -393,12 +393,35 @@ internal fun EveryCineLiveShowcase(
     isActivePage: Boolean,
     onSelectCategory: (String) -> Unit,
 ) {
-    val remoteLiveGroups = remember(state.xtreamGroups) {
-        state.xtreamGroups.filter { it.kind == MediaKind.LIVE }
+    val watchedIds = remember(recent) { recent.map { it.entry.id }.toSet() }
+    val watchedGroupNames = remember(recent) {
+        recent.map { it.entry }.filter { it.kind == MediaKind.LIVE }.map { it.group.trim() }.filter { it.isNotBlank() }.toSet()
     }
-    val selectedRemoteIds = remember(remoteLiveGroups, selectedCategory) {
+    val remoteLiveGroups = remember(state.xtreamGroups, watchedGroupNames) {
+        EveryCineCatalogRanking.rankXtreamGroups(
+            groups = state.xtreamGroups.filter { it.kind == MediaKind.LIVE && it.name.isNotBlank() },
+            kind = MediaKind.LIVE,
+            watchedGroupNames = watchedGroupNames,
+        )
+    }
+    var liveShowcaseDepth by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(8) }
+    val categories = remember(remoteLiveGroups, state.entries, watchedGroupNames) {
+        if (remoteLiveGroups.isNotEmpty()) {
+            remoteLiveGroups.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
+        } else {
+            val rawNames = state.entries.filter { it.kind == MediaKind.LIVE }
+                .map { it.group.trim() }.filter { it.isNotEmpty() }.distinct()
+            EveryCineCatalogRanking.rankXtreamGroups(
+                groups = rawNames.mapIndexed { idx, n -> play.ott.nativeapp.core.XtreamGroup(idx.toString(), n, MediaKind.LIVE) },
+                kind = MediaKind.LIVE,
+                watchedGroupNames = watchedGroupNames,
+            ).map { it.name }
+        }
+    }
+
+    val selectedRemoteIds = remember(remoteLiveGroups, selectedCategory, liveShowcaseDepth) {
         if (selectedCategory.isBlank()) {
-            remoteLiveGroups.take(12).map { it.id }
+            remoteLiveGroups.take(liveShowcaseDepth).map { it.id }
         } else {
             remoteLiveGroups.filter { it.name.equals(selectedCategory, ignoreCase = true) }.map { it.id }
         }
@@ -409,16 +432,23 @@ internal fun EveryCineLiveShowcase(
         }
     }
 
-    val allLive = remember(state.entries, search) {
+    val allLive = remember(state.entries, search, watchedIds) {
         val raw = state.entries.filter { entry ->
             entry.kind == MediaKind.LIVE &&
                 (search.isBlank() || entry.name.contains(search, ignoreCase = true) || entry.group.contains(search, ignoreCase = true))
         }
-        deduplicateLiveEntries(raw)
+        EveryCineCatalogRanking.rankEntries(deduplicateLiveEntries(raw), MediaKind.LIVE, watchedIds)
     }
 
     val liveRecent = remember(recent) {
         recent.map { it.entry }.filter { it.kind == MediaKind.LIVE }.distinctBy { it.id }.take(12)
+    }
+
+    val liveBanners = remember(allLive) {
+        allLive
+            .filterNot { EveryCineCatalogRanking.isAdultText(it.name) || EveryCineCatalogRanking.isAdultText(it.group) }
+            .filter { it.logo.isNotBlank() }
+            .take(6)
     }
 
     if (selectedCategory.isNotBlank()) {
@@ -446,8 +476,9 @@ internal fun EveryCineLiveShowcase(
                 Text(
                     text = selectedCategory,
                     color = floatingWhite,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.3).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -456,7 +487,7 @@ internal fun EveryCineLiveShowcase(
             if (state.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = floatingCyan)
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 148.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 112.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f),
@@ -473,16 +504,15 @@ internal fun EveryCineLiveShowcase(
         return
     }
 
-    val groupedSections = remember(allLive, remoteLiveGroups) {
+    val groupedSections = remember(allLive, categories) {
         val grouped = LinkedHashMap<String, MutableList<MediaEntry>>()
         allLive.forEach { ch ->
             val g = ch.group.trim().ifBlank { "Canais ao Vivo" }
             grouped.getOrPut(g) { mutableListOf() }.add(ch)
         }
-        val order = remoteLiveGroups.map { it.name.trim() }.distinct()
         val ordered = mutableListOf<Pair<String, List<MediaEntry>>>()
         val seen = HashSet<String>()
-        order.forEach { cat ->
+        categories.forEach { cat ->
             val match = grouped.entries.firstOrNull { it.key.equals(cat, ignoreCase = true) }
             if (match != null && seen.add(match.key.lowercase())) {
                 ordered.add(match.key to match.value)
@@ -494,35 +524,109 @@ internal fun EveryCineLiveShowcase(
         ordered
     }
 
+    val canLoadMoreLive = remoteLiveGroups.size > liveShowcaseDepth
+    val liveListState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+    // Carrega automaticamente todas as categorias ao vivo conforme o usuário rola
+    LaunchedEffect(liveListState, canLoadMoreLive, state.isBusy, liveShowcaseDepth) {
+        androidx.compose.runtime.snapshotFlow {
+            val lastVisible = liveListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val total = liveListState.layoutInfo.totalItemsCount
+            lastVisible to total
+        }.collect { (lastVisible, total) ->
+            if (canLoadMoreLive && !state.isBusy && total > 0 && lastVisible >= total - 3) {
+                liveShowcaseDepth += 8
+            }
+        }
+    }
+
     LazyColumn(
+        state = liveListState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("everycine-live-screen"),
-        contentPadding = PaddingValues(top = 6.dp, bottom = 108.dp),
+        contentPadding = PaddingValues(bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
+        item(key = "live_hero_banner") {
+            EveryCineFeatureBanner(
+                entries = liveBanners,
+                eyebrow = "STARLINK  •  TV AO VIVO",
+                emptyHeadline = "Os melhores canais ao vivo",
+                loading = state.isBusy && liveBanners.isEmpty(),
+                loadingLabel = "Carregando canais...",
+                onClick = { selected ->
+                    if (selected != null) onAction(AppAction.OpenEpg(selected))
+                    else categories.firstOrNull()?.let(onSelectCategory)
+                },
+            )
+        }
+
         if (state.isBusy) {
             item(key = "live_loading") {
                 LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = floatingCyan)
             }
         }
 
+        if (categories.isNotEmpty()) {
+            item(key = "live_category_chips") {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(
+                        "Explore as categorias",
+                        color = floatingWhite,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 19.sp,
+                        letterSpacing = (-0.3).sp,
+                        modifier = Modifier.padding(start = 16.dp),
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item(key = "live_all") {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(floatingWhite)
+                                    .clickable { onSelectCategory("") }
+                                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                            ) {
+                                Text("Tudo", color = Color(0xFF0A0D14), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        items(categories, key = { "live_chip_$it" }) { name ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF151C2B))
+                                    .border(1.dp, Color(0xFF253048), CircleShape)
+                                    .clickable { onSelectCategory(name) }
+                                    .padding(horizontal = 15.dp, vertical = 9.dp),
+                            ) {
+                                Text(name, color = floatingWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (liveRecent.isNotEmpty()) {
             item(key = "live_continue_watching") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(Modifier.padding(horizontal = 18.dp)) {
-                        Text("Continuar a", color = floatingGrey, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text("ASSISTIR", color = floatingCyan, fontSize = 26.sp, fontWeight = FontWeight.Black)
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        Text("Continuar a", color = floatingGrey, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("ASSISTIR", color = floatingCyan, fontSize = 24.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
                     }
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(liveRecent, key = { "cw_${it.id}" }) { ch ->
                             LiveChannelSquareCard(
                                 channel = ch,
                                 onClick = { onAction(AppAction.OpenEpg(ch)) },
-                                modifier = Modifier.width(164.dp),
+                                modifier = Modifier.width(160.dp),
                             )
                         }
                     }
@@ -535,7 +639,7 @@ internal fun EveryCineLiveShowcase(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp),
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -553,8 +657,9 @@ internal fun EveryCineLiveShowcase(
                         Text(
                             text = categoryName,
                             color = floatingWhite,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.3).sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -570,10 +675,10 @@ internal fun EveryCineLiveShowcase(
                     )
                 }
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(channels.take(20), key = { it.id }) { channel ->
+                    items(channels.take(24), key = { it.id }) { channel ->
                         LiveChannelSquareCard(
                             channel = channel,
                             onClick = { onAction(AppAction.OpenEpg(channel)) },
