@@ -419,8 +419,10 @@ internal fun EveryCineLiveShowcase(
         }
     }
 
-    val selectedRemoteIds = remember(remoteLiveGroups, selectedCategory, liveShowcaseDepth, state.entries) {
-        if (selectedCategory.isBlank()) {
+    val requestedLiveGroupIds = remember(state.selectedSourceId) { mutableSetOf<String>() }
+    LaunchedEffect(isActivePage, selectedCategory, liveShowcaseDepth, state.selectedSourceId, remoteLiveGroups) {
+        if (!isActivePage || remoteLiveGroups.isEmpty()) return@LaunchedEffect
+        val toFetch = if (selectedCategory.isBlank()) {
             everyCineShowcaseGroupIdsToLoad(
                 remoteGroups = remoteLiveGroups,
                 loadedEntries = state.entries,
@@ -429,11 +431,9 @@ internal fun EveryCineLiveShowcase(
             )
         } else {
             remoteLiveGroups.filter { it.name.equals(selectedCategory, ignoreCase = true) }.map { it.id }
-        }
-    }
-    LaunchedEffect(isActivePage, selectedCategory, selectedRemoteIds) {
-        if (isActivePage && selectedRemoteIds.isNotEmpty()) {
-            onAction(AppAction.OpenXtreamGroups(MediaKind.LIVE, selectedRemoteIds))
+        }.filter { requestedLiveGroupIds.add(it) }
+        if (toFetch.isNotEmpty()) {
+            onAction(AppAction.OpenXtreamGroups(MediaKind.LIVE, toFetch))
         }
     }
 
@@ -480,7 +480,13 @@ internal fun EveryCineLiveShowcase(
         }
     }
     val allLive = computedLive.first
-    val liveBanners = computedLive.second
+    var lockedLiveBanners by remember(state.selectedSourceId) { mutableStateOf<List<MediaEntry>>(emptyList()) }
+    LaunchedEffect(computedLive.second) {
+        if (lockedLiveBanners.size < 5 && computedLive.second.size > lockedLiveBanners.size) {
+            lockedLiveBanners = computedLive.second
+        }
+    }
+    val liveBanners = lockedLiveBanners.ifEmpty { computedLive.second }
     val groupedSections = computedLive.third
 
     val liveRecent = remember(recent) {

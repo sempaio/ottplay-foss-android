@@ -1924,17 +1924,18 @@ private fun EveryCineMediaShowcase(
         }
     }
 
+    val requestedGroupIds = remember(state.selectedSourceId, kind) { mutableSetOf<String>() }
     // Auto-load initial showcase categories (or the explicitly chosen category) on demand,
     // strictly when this tab is active so off-screen pager pages never cancel each other.
     LaunchedEffect(isActivePage, selectedCategory, showcaseDepth, state.selectedSourceId, remoteKindGroups) {
         if (!isActivePage || !hasRemoteCategories) return@LaunchedEffect
         if (selectedCategory.isBlank()) {
             val missingIds = everyCineShowcaseGroupIdsToLoad(
-                remoteGroups = state.xtreamGroups,
+                remoteGroups = remoteKindGroups,
                 loadedEntries = state.entries,
                 kind = kind,
                 desiredCategoryCount = showcaseDepth,
-            )
+            ).filter { requestedGroupIds.add(it) }
             if (missingIds.isNotEmpty()) {
                 onAction(AppAction.OpenXtreamGroups(kind, missingIds))
             }
@@ -1943,6 +1944,7 @@ private fun EveryCineMediaShowcase(
                 .filter { it.name.trim().equals(selectedCategory.trim(), ignoreCase = true) }
                 .map { it.id }
                 .distinct()
+                .filter { requestedGroupIds.add(it) }
             val alreadyLoaded = state.entries.any {
                 it.kind == kind && it.group.trim().equals(selectedCategory.trim(), ignoreCase = true)
             }
@@ -1991,7 +1993,13 @@ private fun EveryCineMediaShowcase(
                 computedBanners to computedSections
             }
         }
-        val banners = computedShowcase.first
+        var lockedBanners by remember(state.selectedSourceId, kind) { mutableStateOf<List<MediaEntry>>(emptyList()) }
+        LaunchedEffect(computedShowcase.first) {
+            if (lockedBanners.size < 5 && computedShowcase.first.size > lockedBanners.size) {
+                lockedBanners = computedShowcase.first
+            }
+        }
+        val banners = lockedBanners.ifEmpty { computedShowcase.first }
         val sections = computedShowcase.second
         val canLoadMore = hasRemoteCategories && categories.size > showcaseDepth
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
