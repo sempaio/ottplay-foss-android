@@ -105,20 +105,33 @@ class M81PlaybackResolverTest {
         val fakeApi = FakeM81AuthApi(
             playbackResponse = Response.error(
                 404,
-                """{"detail":"Not Found"}""".toResponseBody("application/json".toMediaType())
+                """{"detail":"Rota Xtream inexistente"}""".toResponseBody("application/json".toMediaType())
             )
         )
 
-        val directUrl = "https://panel.taila5c5c2.ts.net/movie/user/pass/202.mp4"
-        val resolved = M81PlaybackResolver.resolve(
-            url = directUrl,
-            token = "valid-token-1234567890123456",
-            deviceId = "device-001",
-            panelUrl = panelUrl,
-            apiProvider = { fakeApi }
+        val directMovie = "https://panel.taila5c5c2.ts.net/movie/user/pass/202.mp4"
+        assertEquals(
+            directMovie,
+            M81PlaybackResolver.resolve(
+                url = directMovie,
+                token = "valid-token-1234567890123456",
+                deviceId = "device-001",
+                panelUrl = panelUrl,
+                apiProvider = { fakeApi }
+            )
         )
 
-        assertEquals(directUrl, resolved)
+        val directLive = "https://panel.taila5c5c2.ts.net/live/user/pass/101.m3u8"
+        assertEquals(
+            "https://panel.taila5c5c2.ts.net/live-hls/user/pass/101.m3u8",
+            M81PlaybackResolver.resolve(
+                url = directLive,
+                token = "valid-token-1234567890123456",
+                deviceId = "device-001",
+                panelUrl = panelUrl,
+                apiProvider = { fakeApi }
+            )
+        )
     }
 
     @Test

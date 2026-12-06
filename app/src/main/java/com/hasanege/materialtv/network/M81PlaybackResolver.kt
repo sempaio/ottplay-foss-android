@@ -83,8 +83,9 @@ object M81PlaybackResolver {
             if (response.code() == 404) {
                 val errBody = runCatching { response.errorBody()?.string().orEmpty() }.getOrDefault("")
                 val isRouteNotDeployed = errBody.isBlank() ||
-                    errBody.contains("\"detail\":\"Not Found\"", ignoreCase = true) ||
-                    errBody.contains("\"detail\": \"Not Found\"", ignoreCase = true)
+                    errBody.contains("Not Found", ignoreCase = true) ||
+                    errBody.contains("Rota Xtream inexistente", ignoreCase = true) ||
+                    errBody.contains("route not found", ignoreCase = true)
                 if (isRouteNotDeployed) {
                     return if (target.kind == "live" && url.contains("/live/") && url.endsWith(".m3u8", ignoreCase = true)) {
                         url.replaceFirst("/live/", "/live-hls/")
