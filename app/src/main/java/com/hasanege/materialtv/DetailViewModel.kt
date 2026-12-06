@@ -180,6 +180,7 @@ class DetailViewModel @Inject constructor(
                                 )
                                 tmdbDao.insert(newEntity)
                                 movie = UiState.Success(MovieDetailData(foundMovie, newEntity))
+                                backfillPosterInCatalog(streamId, com.hasanege.materialtv.data.entities.ContentType.VOD, newEntity.posterPath)
                             } else {
                                 android.util.Log.w("TMDB_LOG", "No TMDB result found for movie")
                             }
@@ -204,6 +205,11 @@ class DetailViewModel @Inject constructor(
                 val seriesDetails = repository.getSeriesInfo(username, password, seriesId)
                 if (seriesDetails != null) {
                     series = UiState.Success(SeriesDetailData(seriesDetails))
+                    backfillPosterInCatalog(
+                        seriesId,
+                        com.hasanege.materialtv.data.entities.ContentType.SERIES,
+                        seriesDetails.info?.cover
+                    )
                     
                     // TMDB Fetch
                     val tmdbKey = settingsRepository.tmdbApiKey.firstOrNull()
@@ -228,6 +234,10 @@ class DetailViewModel @Inject constructor(
                             }
                             android.util.Log.d("TMDB_LOG", "Loaded TMDB data from local DB for series '$seriesId': ${currentTmdb.title}, IMDb: ${currentTmdb.imdbId}")
                             series = UiState.Success(SeriesDetailData(seriesDetails, currentTmdb))
+                            currentTmdb.posterPath?.takeIf { it.isNotBlank() }?.let { p ->
+                                val full = if (p.startsWith("http")) p else "https://image.tmdb.org/t/p/w500$p"
+                                backfillPosterInCatalog(seriesId, com.hasanege.materialtv.data.entities.ContentType.SERIES, full)
+                            }
                         } else {
                             // Search TMDB
                             val titleToSearch = seriesDetails.info?.name
@@ -265,6 +275,11 @@ class DetailViewModel @Inject constructor(
                                         )
                                         tmdbDao.insert(newEntity)
                                         series = UiState.Success(SeriesDetailData(seriesDetails, newEntity))
+                                        backfillPosterInCatalog(
+                                            seriesId,
+                                            com.hasanege.materialtv.data.entities.ContentType.SERIES,
+                                            newEntity.posterPath
+                                        )
                                     }
                                 } catch (e: Exception) {
                                     android.util.Log.e("DetailViewModel", "TMDB error for series", e)
