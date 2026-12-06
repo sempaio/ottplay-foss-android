@@ -1135,8 +1135,8 @@ internal fun EveryCineFeatureBanner(
             val bannerBgModifier = if (isLiveBanner) {
                 Modifier.background(
                     Brush.verticalGradient(
-                        0f to Color(0xFF151E30),
-                        0.62f to Color(0xFF0E1422),
+                        0f to Color(0xFF1A2438),
+                        0.55f to Color(0xFF23304A),
                         1f to cinemaBlack,
                     ),
                 )
@@ -1144,13 +1144,29 @@ internal fun EveryCineFeatureBanner(
                 Modifier.background(cinemaPanel)
             }
             Box(Modifier.fillMaxSize().then(bannerBgModifier).clickable { onClick(entry) }) {
+                if (isLiveBanner) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFF8A9BB8).copy(alpha = 0.62f),
+                                        Color(0xFF475875).copy(alpha = 0.30f),
+                                        Color.Transparent,
+                                    ),
+                                    radius = 520f,
+                                ),
+                            ),
+                    )
+                }
                 EveryCineArtwork(
                     rawUrl = entry?.logo.orEmpty(),
                     title = entry?.name ?: emptyHeadline,
                     kind = entry?.kind ?: MediaKind.MOVIE,
                     contentScale = if (isLiveBanner) ContentScale.Fit else ContentScale.Crop,
                     modifier = if (isLiveBanner) {
-                        Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 76.dp, bottom = 104.dp)
+                        Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 88.dp, bottom = 112.dp)
                     } else {
                         Modifier.fillMaxSize()
                     },

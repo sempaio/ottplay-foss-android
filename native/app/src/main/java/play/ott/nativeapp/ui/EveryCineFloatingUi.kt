@@ -689,7 +689,17 @@ private fun LiveChannelSquareCard(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xFF192338), Color(0xFF111827)))),
+                .background(Brush.verticalGradient(listOf(Color(0xFF1D283E), Color(0xFF121A2B))))
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF8A9BB8).copy(alpha = 0.56f),
+                            Color(0xFF435470).copy(alpha = 0.24f),
+                            Color.Transparent,
+                        ),
+                        radius = 240f,
+                    ),
+                ),
         ) {
             EveryCineArtwork(
                 rawUrl = channel.logo,
@@ -801,7 +811,17 @@ internal fun EveryCineChannelDetailDialog(
                                 .padding(top = 12.dp)
                                 .size(220.dp)
                                 .clip(RoundedCornerShape(24.dp))
-                                .background(Brush.verticalGradient(listOf(Color(0xFF192338), Color(0xFF111827))))
+                                .background(Brush.verticalGradient(listOf(Color(0xFF1D283E), Color(0xFF121A2B))))
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            Color(0xFF8A9BB8).copy(alpha = 0.58f),
+                                            Color(0xFF435470).copy(alpha = 0.25f),
+                                            Color.Transparent,
+                                        ),
+                                        radius = 300f,
+                                    ),
+                                )
                                 .border(1.dp, Color(0xFF232E45), RoundedCornerShape(24.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
