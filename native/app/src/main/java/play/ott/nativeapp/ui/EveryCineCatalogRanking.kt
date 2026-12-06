@@ -6,10 +6,8 @@ import play.ott.nativeapp.core.XtreamGroup
 import java.util.Locale
 
 /**
- * Classificação ultra-rápida (sem Normalizer/Regex pesados por item) por popularidade,
- * mais vistos e famosos para o EveryCine:
- * - Conteúdo adulto/+18/pornô fica SEMPRE nas últimas posições em Filmes, Séries e TV ao Vivo.
- * - Categorias e itens são ordenados por relevância/popularidade e histórico assistido (nunca A–Z).
+ * Classificação ultra-rápida por mais assistidos pelo usuário, melhores canais e popularidade
+ * (NUNCA por ordem alfabética A–Z) com conteúdo adulto/+18/pornô sempre por último.
  */
 internal object EveryCineCatalogRanking {
 
@@ -78,96 +76,162 @@ internal object EveryCineCatalogRanking {
         return false
     }
 
+    /**
+     * Tiers distintos por popularidade (evita empates que cairiam em ordem alfabética A–Z).
+     */
     fun categoryPopularityScore(name: String, kind: MediaKind): Int {
         val norm = normalize(name)
         if (norm.isEmpty()) return 0
         if (isAdultText(norm)) return -100_000
 
-        var score = 0
-        when (kind) {
-            MediaKind.MOVIE -> {
-                if (hasAny(norm, "lancamento", "em alta", "populares", "mais assistid", "destaque", "oscar", "cinema", "top ", "2026", "2025")) score += 600
-                if (hasAny(norm, "netflix", "prime", "amazon", "disney", "max", "hbo", "apple", "paramount", "globoplay", "star+", "telecine")) score += 420
-                if (hasAny(norm, "acao", "aventura", "ficcao", "comedia", "suspense", "terror", "animacao", "infantil", "familia", "drama", "marvel", "dc", "heroi")) score += 260
-                if (hasAny(norm, "nacional", "brasil", "2024", "4k", "uhd", "dublado", "classico", "documentario")) score += 140
-                if (hasAny(norm, "outros", "diversos", "coletanea")) score -= 40
+        return when (kind) {
+            MediaKind.MOVIE -> when {
+                hasAny(norm, "mais assistid", "em alta", "populares", "destaque", "top ") -> 950
+                hasAny(norm, "lancamento", "2026", "2025") -> 900
+                hasAny(norm, "cinema", "oscar") -> 840
+                hasAny(norm, "netflix") -> 780
+                hasAny(norm, "max", "hbo") -> 740
+                hasAny(norm, "disney") -> 710
+                hasAny(norm, "prime", "amazon") -> 680
+                hasAny(norm, "globoplay", "telecine") -> 640
+                hasAny(norm, "paramount", "apple", "star+") -> 600
+                hasAny(norm, "acao", "aventura", "heroi", "marvel", "dc") -> 540
+                hasAny(norm, "comedia", "animacao", "infantil", "familia") -> 490
+                hasAny(norm, "ficcao", "suspense", "terror", "drama") -> 440
+                hasAny(norm, "nacional", "brasil", "4k", "uhd", "2024", "dublado") -> 360
+                hasAny(norm, "classico", "documentario", "romance", "guerra") -> 260
+                hasAny(norm, "outros", "diversos", "coletanea") -> 50
+                else -> 180
             }
-            MediaKind.SERIES, MediaKind.EPISODE -> {
-                if (hasAny(norm, "lancamento", "em alta", "populares", "mais assistid", "destaque", "top ", "2026", "2025")) score += 600
-                if (hasAny(norm, "netflix", "max", "hbo", "prime", "amazon", "disney", "globoplay", "paramount", "apple", "star+")) score += 450
-                if (hasAny(norm, "acao", "drama", "comedia", "ficcao", "suspense", "crime", "policial", "novela", "dorama", "k-drama", "anime", "infantil")) score += 260
-                if (hasAny(norm, "nacional", "brasil", "minisserie", "documentario", "reality", "turca", "2024")) score += 140
-                if (hasAny(norm, "amc", "brasil paralelo", "outros", "diversos")) score -= 60
+            MediaKind.SERIES, MediaKind.EPISODE -> when {
+                hasAny(norm, "mais assistid", "em alta", "populares", "destaque", "top ") -> 950
+                hasAny(norm, "lancamento", "2026", "2025") -> 900
+                hasAny(norm, "netflix") -> 840
+                hasAny(norm, "max", "hbo") -> 790
+                hasAny(norm, "disney") -> 750
+                hasAny(norm, "globoplay") -> 710
+                hasAny(norm, "prime", "amazon") -> 670
+                hasAny(norm, "paramount", "star+") -> 620
+                hasAny(norm, "apple") -> 580
+                hasAny(norm, "novela", "dorama", "k-drama", "anime") -> 520
+                hasAny(norm, "acao", "drama", "comedia", "ficcao", "suspense", "crime", "policial") -> 460
+                hasAny(norm, "infantil", "nacional", "brasil", "minisserie", "reality", "turca") -> 340
+                hasAny(norm, "documentario", "2024") -> 260
+                hasAny(norm, "amc", "brasil paralelo", "outros", "diversos") -> 80
+                else -> 180
             }
-            MediaKind.LIVE -> {
-                if (hasAny(norm, "globo", "abertos", "aberto", "esporte", "sport", "futebol", "premiere", "ppv", "espn", "sportv", "jogos")) score += 600
-                if (hasAny(norm, "filmes", "series", "telecine", "hbo", "cinema", "variedades")) score += 440
-                if (hasAny(norm, "noticia", "jornal", "infantil", "desenho", "kids", "documentario", "discovery", "animal")) score += 300
-                if (hasAny(norm, "band", "sbt", "record", "24h", "musica", "religioso", "4k", "uhd", "fhd")) score += 180
-                if (hasAny(norm, "cine sky", "radio", "outros", "diversos")) score -= 50
+            MediaKind.LIVE -> when {
+                hasAny(norm, "globo capitais", "globo sp", "globo rj") -> 960
+                hasAny(norm, "globo") -> 910
+                hasAny(norm, "esporte", "sport", "futebol", "premiere", "ppv", "espn", "sportv", "jogos") -> 860
+                hasAny(norm, "abertos", "aberto") -> 810
+                hasAny(norm, "filmes", "series", "telecine", "hbo", "cinema") -> 750
+                hasAny(norm, "noticia", "jornal") -> 680
+                hasAny(norm, "infantil", "desenho", "kids") -> 620
+                hasAny(norm, "documentario", "discovery", "animal") -> 560
+                hasAny(norm, "variedades", "entretenimento", "novela") -> 500
+                hasAny(norm, "sbt", "record", "band") -> 440
+                hasAny(norm, "24h", "musica", "religioso", "4k", "uhd", "fhd") -> 340
+                hasAny(norm, "cine sky", "radio", "outros", "diversos") -> 90
+                else -> 200
             }
         }
-        return score
     }
 
     fun rankXtreamGroups(
         groups: List<XtreamGroup>,
         kind: MediaKind,
         watchedGroupNames: Set<String> = emptySet(),
+        watchedGroupCounts: Map<String, Int> = emptyMap(),
     ): List<XtreamGroup> {
         if (groups.size <= 1) return groups
         val watchedNorm = watchedGroupNames.mapTo(HashSet()) { normalize(it) }
-        val scored = groups.map { g ->
-            val adult = isAdultText(g.name)
-            val watched = normalize(g.name) in watchedNorm
-            val score = if (adult) -100_000 else categoryPopularityScore(g.name, kind)
-            Triple(g, (if (adult) -1_000_000 else 0) + (if (watched) 10_000 else 0) + score, g.name)
+        val countNorm = HashMap<String, Int>(watchedGroupCounts.size)
+        watchedGroupCounts.forEach { (k, v) ->
+            val nk = normalize(k)
+            if (nk.isNotEmpty()) countNorm[nk] = (countNorm[nk] ?: 0) + v
         }
-        return scored.sortedWith(compareByDescending<Triple<XtreamGroup, Int, String>> { it.second }.thenBy { it.third.lowercase(Locale.ROOT) })
-            .map { it.first }
+        val scored = groups.map { g ->
+            val norm = normalize(g.name)
+            val adult = isAdultText(norm)
+            val watchCount = countNorm[norm] ?: if (norm in watchedNorm) 1 else 0
+            val pop = if (adult) -100_000 else categoryPopularityScore(g.name, kind)
+            val total = (if (adult) -1_000_000 else 0) + (watchCount * 3_000) + pop
+            Triple(g, total, g.id.toLongOrNull() ?: 0L)
+        }
+        return scored.sortedWith(
+            compareByDescending<Triple<XtreamGroup, Int, Long>> { it.second }
+                .thenByDescending { it.third }
+        ).map { it.first }
     }
 
     fun rankEntries(
         entries: List<MediaEntry>,
         kind: MediaKind,
         watchedIds: Set<String> = emptySet(),
+        favoriteIds: Set<String> = emptySet(),
     ): List<MediaEntry> {
         if (entries.size <= 1) return entries
-        return entries.sortedByDescending { entryScore(it, kind, watchedIds) }
+        return entries.sortedByDescending { entryScore(it, kind, watchedIds, favoriteIds) }
     }
 
-    fun entryScore(entry: MediaEntry, kind: MediaKind, watchedIds: Set<String> = emptySet()): Double {
+    fun entryScore(
+        entry: MediaEntry,
+        kind: MediaKind,
+        watchedIds: Set<String> = emptySet(),
+        favoriteIds: Set<String> = emptySet(),
+    ): Double {
         if (isAdultText(entry.name) || isAdultText(entry.group)) return -100_000.0
         var score = 0.0
-        if (entry.id in watchedIds) score += 1_200.0
+        if (entry.id in watchedIds) score += 2_000.0
+        if (entry.id in favoriteIds) score += 1_000.0
 
+        val norm = normalize(entry.name)
         if (kind == MediaKind.LIVE) {
-            val norm = normalize(entry.name)
             score += when {
-                hasAny(norm, "globo", "sportv", "espn", "premiere", "sbt", "record", "cazetv", "caze tv") -> 650.0
-                norm.startsWith("band ") || norm == "band" || hasAny(norm, "band sp", "band rj", "band hd", "band fhd", "bandsports") -> 580.0
-                hasAny(norm, "telecine", "hbo", "tnt", "combate", "megapix", "warner", "universal", "star channel", "axn", "space", "cinemax") -> 500.0
-                hasAny(norm, "discovery", "animal planet", "national geographic", "natgeo", "history", "a&e", "multishow", "gnt", "viva", "globonews", "cnn", "jovem pan", "bandnews", "record news") -> 380.0
-                hasAny(norm, "cartoon", "disney", "nickelodeon", "gloob", "boomerang", "mtv", "bis", "nosso futebol", "paramount", "amc", "sony", "tlc", "home & health", "food network", "cultura", "redetv", "rede tv") -> 260.0
+                hasAny(norm, "globo sp", "globo rj", "tv globo") -> 820.0
+                hasAny(norm, "globo") -> 760.0
+                hasAny(norm, "sportv", "espn", "premiere", "cazetv", "caze tv") -> 730.0
+                hasAny(norm, "sbt", "record") -> 670.0
+                norm.startsWith("band ") || norm == "band" || hasAny(norm, "band sp", "band rj", "band hd", "band fhd", "bandsports") -> 640.0
+                hasAny(norm, "telecine", "hbo", "tnt", "combate", "megapix", "warner", "universal", "star channel", "axn", "space", "cinemax") -> 560.0
+                hasAny(norm, "discovery", "animal planet", "national geographic", "natgeo", "history", "a&e", "multishow", "gnt", "viva", "globonews", "cnn", "jovem pan", "bandnews", "record news") -> 440.0
+                hasAny(norm, "cartoon", "disney", "nickelodeon", "gloob", "boomerang", "mtv", "bis", "nosso futebol", "paramount", "amc", "sony", "tlc", "home & health", "food network", "cultura", "redetv", "rede tv") -> 320.0
                 else -> 0.0
             }
-            if (entry.logo.isNotBlank()) score += 40.0
-            if (hasAny(norm, "fhd", "4k", "uhd")) score += 15.0
+            if (entry.logo.isNotBlank()) score += 45.0
+            if (hasAny(norm, "fhd", "4k", "uhd")) score += 20.0
         } else {
             val year = extractRecentYearFast(entry.name)
             score += when {
-                year >= 2026 -> 300.0
-                year == 2025 -> 260.0
-                year == 2024 -> 220.0
-                year == 2023 -> 170.0
-                year in 2020..2022 -> 120.0
-                year in 2015..2019 -> 60.0
+                year >= 2026 -> 420.0
+                year == 2025 -> 360.0
+                year == 2024 -> 300.0
+                year == 2023 -> 240.0
+                year in 2020..2022 -> 160.0
+                year in 2015..2019 -> 80.0
                 else -> 0.0
             }
+            if (hasAny(norm, "4k", "uhd")) score += 70.0
+            if (hasAny(norm, "dublado", "dual")) score += 35.0
             if (entry.logo.isNotBlank()) score += 50.0
-            if (entry.description.isNotBlank()) score += 20.0
+            if (entry.description.isNotBlank()) score += 25.0
+            // Desempate por ID mais recente (evita cair em ordem alfabética A–Z!)
+            val numericId = extractNumericIdFast(entry.providerId.ifBlank { entry.id })
+            if (numericId > 0L) score += (numericId.toDouble() % 1_000_000.0) / 10_000.0
         }
         return score
+    }
+
+    private fun extractNumericIdFast(raw: String): Long {
+        var acc = 0L
+        for (ch in raw) {
+            if (ch in '0'..'9') {
+                acc = acc * 10L + (ch - '0')
+                if (acc > 9_000_000_000_000L) break
+            }
+        }
+        return acc
     }
 
     /** Extrai ano 19xx/20xx sem Regex (zero alocação). */

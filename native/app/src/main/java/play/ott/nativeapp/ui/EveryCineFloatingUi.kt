@@ -586,49 +586,6 @@ internal fun EveryCineLiveShowcase(
             }
         }
 
-        if (categories.isNotEmpty()) {
-            item(key = "live_category_chips") {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text(
-                        "Explore as categorias",
-                        color = floatingWhite,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 21.sp,
-                        letterSpacing = (-0.3).sp,
-                        modifier = Modifier.padding(start = 16.dp),
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        item(key = "live_all") {
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(floatingWhite)
-                                    .clickable { onSelectCategory("") }
-                                    .padding(horizontal = 16.dp, vertical = 9.dp),
-                            ) {
-                                Text("Tudo", color = Color(0xFF0A0D14), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        items(categories, key = { "live_chip_$it" }) { name ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF151C2B))
-                                    .border(1.dp, Color(0xFF253048), CircleShape)
-                                    .clickable { onSelectCategory(name) }
-                                    .padding(horizontal = 15.dp, vertical = 9.dp),
-                            ) {
-                                Text(name, color = floatingWhite, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         if (liveRecent.isNotEmpty()) {
             item(key = "live_continue_watching") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -675,9 +632,9 @@ internal fun EveryCineLiveShowcase(
                         Text(
                             text = categoryName,
                             color = floatingWhite,
-                            fontSize = 20.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.3).sp,
+                            letterSpacing = (-0.2).sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -685,7 +642,7 @@ internal fun EveryCineLiveShowcase(
                     Text(
                         text = "Ver tudo",
                         color = floatingCyan,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier
                             .clickable { onSelectCategory(categoryName) }

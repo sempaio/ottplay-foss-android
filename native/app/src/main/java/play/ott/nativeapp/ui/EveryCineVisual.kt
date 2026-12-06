@@ -933,27 +933,16 @@ private fun EveryCineHome(
                 },
             )
         }
-        if (state.isBusy) item(key = "loading-bar") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        if (homeCategories.isNotEmpty()) item(key = "categories") {
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("Explore as categorias", color = cinemaWhite,
-                    fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 12.dp))
-                LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(homeCategories, key = { it.first.name + ":" + it.second.lowercase() }) { group ->
-                        EveryCineCategoryChip(group.second, false) { onBrowse(group.first, group.second) }
-                    }
-                }
-            }
-        }
+        if (state.isBusy) item(key = "loading-bar") { LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF33D4FF)) }
         items(sections.size, key = { "rail-$it-" + sections[it].title }) { sectionIndex ->
             val section = sections[sectionIndex]
             Column(Modifier.fillMaxWidth().testTag("everycine-section-" + section.title)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(section.title, Modifier.weight(1f), color = cinemaWhite,
-                        fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.2).sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
-                    Text("Ver tudo", color = cinemaGrey, fontSize = 13.sp,
+                    Text("Ver tudo", color = Color(0xFF33D4FF), fontSize = 15.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clickable {
                             when (section.title) {
                                 "Continuar assistindo", "Minha lista" -> onOpenProfile()
@@ -1213,43 +1202,52 @@ private fun EveryCinePoster(
     modifier: Modifier = Modifier,
     fillWidth: Boolean = false,
 ) {
-    val sizeModifier = if (fillWidth) modifier.fillMaxWidth() else modifier.width(150.dp)
-    Column(sizeModifier.clickable(onClick = onClick).testTag("everycine-poster-" + entry.id)) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(134f / 186f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF141B2B))
-                .border(1.dp, Color(0xFF232E45), RoundedCornerShape(12.dp)),
-        ) {
-            EveryCineArtwork(
-                rawUrl = entry.logo,
-                title = entry.name,
-                kind = entry.kind,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (entry.kind == MediaKind.SERIES) Text(
-                "SÉRIE", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.4.sp,
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(Color(0xFF1A4373).copy(alpha = 0.92f))
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
+    val sizeModifier = if (fillWidth) modifier.fillMaxWidth() else modifier.width(162.dp)
+    Surface(
+        color = Color(0xFF12192A),
+        shape = RoundedCornerShape(16.dp),
+        modifier = sizeModifier
+            .border(1.dp, Color(0xFF232E45), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .testTag("everycine-poster-" + entry.id),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .background(Color(0xFF141B2B)),
+            ) {
+                EveryCineArtwork(
+                    rawUrl = entry.logo,
+                    title = entry.name,
+                    kind = entry.kind,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (entry.kind == MediaKind.SERIES) Text(
+                    "SERIES", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.4.sp,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(Color(0xFF184A70).copy(alpha = 0.94f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+            Text(
+                entry.name,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                color = Color(0xFFF6F8FC),
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.1).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(
-            entry.name,
-            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
-            color = Color(0xFFF4F7FC),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = (-0.1).sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -2035,29 +2033,6 @@ private fun EveryCineMediaShowcase(
             if (state.isBusy && banners.isNotEmpty()) item(key = "loading-bar") {
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF33D4FF))
             }
-            if (categories.isNotEmpty()) item(key = "categories") {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text(
-                        "Explore as categorias",
-                        color = cinemaWhite,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 21.sp,
-                        letterSpacing = (-0.3).sp,
-                        modifier = Modifier.padding(start = 14.dp),
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        item(key = "all") {
-                            EveryCineCategoryChip("Tudo", true) { onSelectCategory("") }
-                        }
-                        items(categories, key = { it }) { name ->
-                            EveryCineCategoryChip(name, false) { onSelectCategory(name) }
-                        }
-                    }
-                }
-            }
             items(sections.size, key = { "rail-${kind.name}-$it-" + sections[it].title }) { sectionIndex ->
                 val section = sections[sectionIndex]
                 val isProfileSection = section.title == "Continuar assistindo" || section.title == "Minha lista"
@@ -2072,9 +2047,9 @@ private fun EveryCineMediaShowcase(
                             section.title,
                             Modifier.weight(1f),
                             color = cinemaWhite,
-                            fontSize = 21.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.3).sp,
+                            letterSpacing = (-0.2).sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -2082,7 +2057,7 @@ private fun EveryCineMediaShowcase(
                             Text(
                                 "Ver tudo",
                                 color = Color(0xFF33D4FF),
-                                fontSize = 14.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.clickable {
                                     if (isProfileSection) {
