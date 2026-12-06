@@ -101,6 +101,27 @@ class M81PlaybackResolverTest {
     }
 
     @Test
+    fun resolve_fallsBackToDirectUrlWhenPlaybackRouteNotDeployed404() = runBlocking {
+        val fakeApi = FakeM81AuthApi(
+            playbackResponse = Response.error(
+                404,
+                """{"detail":"Not Found"}""".toResponseBody("application/json".toMediaType())
+            )
+        )
+
+        val directUrl = "https://panel.taila5c5c2.ts.net/movie/user/pass/202.mp4"
+        val resolved = M81PlaybackResolver.resolve(
+            url = directUrl,
+            token = "valid-token-1234567890123456",
+            deviceId = "device-001",
+            panelUrl = panelUrl,
+            apiProvider = { fakeApi }
+        )
+
+        assertEquals(directUrl, resolved)
+    }
+
+    @Test
     fun resolve_throwsOnMissingLocationHeader() = runBlocking {
         val fakeApi = FakeM81AuthApi(
             playbackResponse = rawRedirect(307, null)

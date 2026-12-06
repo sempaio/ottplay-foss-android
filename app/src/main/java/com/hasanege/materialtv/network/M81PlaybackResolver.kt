@@ -78,6 +78,21 @@ object M81PlaybackResolver {
             extension = target.extension
         )
         if (response.code() !in 300..399) {
+            // Se o painel em produção ainda não tiver a rota /app/playback publicada (404 genérico do FastAPI),
+            // faz fallback seguro para a URL Xtream autenticada original em vez de travar toda a reprodução.
+            if (response.code() == 404) {
+                val errBody = runCatching { response.errorBody()?.string().orEmpty() }.getOrDefault("")
+                val isRouteNotDeployed = errBody.isBlank() ||
+                    errBody.contains("\"detail\":\"Not Found\"", ignoreCase = true) ||
+                    errBody.contains("\"detail\": \"Not Found\"", ignoreCase = true)
+                if (isRouteNotDeployed) {
+                    return if (target.kind == "live" && url.contains("/live/") && url.endsWith(".m3u8", ignoreCase = true)) {
+                        url.replaceFirst("/live/", "/live-hls/")
+                    } else {
+                        url
+                    }
+                }
+            }
             throw IOException(
                 when (response.code()) {
                     401 -> "Sua sessão não está mais válida. Entre novamente."

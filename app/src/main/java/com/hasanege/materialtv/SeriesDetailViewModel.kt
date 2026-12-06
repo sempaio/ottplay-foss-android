@@ -57,8 +57,8 @@ class SeriesDetailViewModel @Inject constructor(
                 val seriesInfoResponse = repository.getSeriesInfo(username, password, seriesId)
                 if (seriesInfoResponse != null) {
                     seriesInfoState = UiState.Success(SeriesDetailData(seriesInfoResponse))
-                    val xtreamPoster = seriesInfoResponse.info?.cover?.takeIf { it.startsWith("http") }
-                        ?: seriesInfoResponse.info?.backdropPath?.firstOrNull { it.startsWith("http") }
+                    val xtreamPoster = seriesInfoResponse.info?.backdropPath?.firstOrNull { it.startsWith("http") }
+                        ?: seriesInfoResponse.info?.cover?.takeIf { it.startsWith("http") }
                     backfillSeriesCover(seriesId, xtreamPoster)
                     
                     // TMDB Fetch
