@@ -267,8 +267,8 @@ internal fun EveryCineFloatingTopBar(
 }
 
 /**
- * Barra flutuante inferior (SEM função Esportes):
- * Início · Favoritos · Downloads · Perfil
+ * Barra flutuante inferior:
+ * Início · Esportes · Favoritos · Downloads · Perfil
  */
 @Composable
 internal fun EveryCineFloatingBottomBar(
@@ -279,6 +279,7 @@ internal fun EveryCineFloatingBottomBar(
 ) {
     val items = listOf(
         Triple(EveryCinePage.HOME, "Início", "⌂"),
+        Triple(EveryCinePage.SPORTS, "Esportes", "⚽"),
         Triple(EveryCinePage.FAVORITES, "Favoritos", "♥"),
         Triple(EveryCinePage.DOWNLOADS, "Downloads", "⬇"),
         Triple(EveryCinePage.PROFILE, "Perfil", "◉"),
@@ -288,7 +289,7 @@ internal fun EveryCineFloatingBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -314,7 +315,7 @@ internal fun EveryCineFloatingBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEach { (destination, label, symbol) ->
@@ -341,13 +342,13 @@ internal fun EveryCineFloatingBottomBar(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(if (selected) floatingPillSelected else Color.Transparent)
-                                .padding(horizontal = 14.dp, vertical = 3.dp),
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = symbol,
-                                    fontSize = 17.sp,
+                                    fontSize = 16.sp,
                                     color = if (selected) floatingCyan else floatingGrey,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -365,7 +366,7 @@ internal fun EveryCineFloatingBottomBar(
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = label,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             color = if (selected) floatingCyan else floatingGrey,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,

@@ -51,6 +51,9 @@ import play.ott.nativeapp.cast.UniversalCastDialog
 import play.ott.nativeapp.core.ArtworkUrls
 import play.ott.nativeapp.core.MediaEntry
 import play.ott.nativeapp.core.MediaKind
+import play.ott.nativeapp.sports.SportsViewModel
+import play.ott.nativeapp.ui.sports.EveryCineSportsMatchDetailScreen
+import play.ott.nativeapp.ui.sports.EveryCineSportsScreen
 
 private val cinemaBlack = Color(0xFF050506)
 private val cinemaPanel = Color(0xFF151519)
@@ -147,6 +150,8 @@ internal fun EveryCineVisualApp(
     var showCastDialog by rememberSaveable { mutableStateOf(false) }
     var lastCastEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     val castScope = rememberCoroutineScope()
+    val sportsViewModel: SportsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val sportsUiState by sportsViewModel.uiState.collectAsState()
 
     LaunchedEffect(state.playingEntry?.id) {
         val current = state.playingEntry
@@ -182,7 +187,7 @@ internal fun EveryCineVisualApp(
     }
     BackHandler(
         enabled = !fullscreen && !showSettings && !showSource && !showGuide && !showForYou &&
-            !searchOpened && !inPictureInPicture &&
+            !searchOpened && !inPictureInPicture && sportsUiState.selectedEvent == null &&
             ((page == EveryCinePage.MOVIES && selectedMoviesCategory.isNotBlank()) ||
                 (page == EveryCinePage.SERIES && selectedSeriesCategory.isNotBlank()) ||
                 (page == EveryCinePage.LIVE && selectedLiveCategory.isNotBlank())),
@@ -194,7 +199,7 @@ internal fun EveryCineVisualApp(
             else -> Unit
         }
     }
-    BackHandler(enabled = !fullscreen && page != EveryCinePage.HOME && !showSettings && !showSource && !showGuide && !showForYou && !searchOpened && !inPictureInPicture) {
+    BackHandler(enabled = !fullscreen && page != EveryCinePage.HOME && !showSettings && !showSource && !showGuide && !showForYou && !searchOpened && !inPictureInPicture && sportsUiState.selectedEvent == null) {
         pageName = EveryCinePage.HOME.name
     }
 
@@ -479,6 +484,13 @@ internal fun EveryCineVisualApp(
                                         onLoadMoreCategories = { seriesShowcaseDepth += 4 },
                                         onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
                                     )
+                                    EveryCinePage.SPORTS -> EveryCineSportsScreen(
+                                        state = state,
+                                        sportsViewModel = sportsViewModel,
+                                        isActivePage = page == EveryCinePage.SPORTS,
+                                        onAction = onAction,
+                                        onPlayChannel = { onAction(AppAction.Play(it)) },
+                                    )
                                     EveryCinePage.FAVORITES -> EveryCineFavoritesScreen(
                                         state = state,
                                         onAction = onAction,
@@ -596,6 +608,41 @@ internal fun EveryCineVisualApp(
                     },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
+                val activeDetailEvent = sportsUiState.selectedEvent
+                if (activeDetailEvent != null) {
+                    EveryCineSportsMatchDetailScreen(
+                        event = activeDetailEvent,
+                        detail = sportsUiState.matchDetail,
+                        isLoading = sportsUiState.isLoadingDetail,
+                        followedTeams = sportsUiState.followedTeams,
+                        isReminded = sportsUiState.remindedEventIds.contains(activeDetailEvent.id),
+                        fallbackSportsChannels = sportsUiState.sportsChannels,
+                        onBack = { sportsViewModel.closeMatchDetail() },
+                        onToggleRemind = {
+                            val wasReminded = sportsUiState.remindedEventIds.contains(activeDetailEvent.id)
+                            sportsViewModel.toggleRemindEvent(activeDetailEvent.id)
+                            android.widget.Toast.makeText(
+                                rootContext,
+                                if (!wasReminded) "Lembrete ativado para ${activeDetailEvent.homeTeam}" else "Lembrete removido",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                        onToggleFollowTeam = { team -> sportsViewModel.toggleFollowTeam(team) },
+                        onPlayChannel = { ch -> onAction(AppAction.Play(ch)) },
+                        onPlayVideoClip = { clip ->
+                            val clipUrl = clip.videoUrl
+                            if (!clipUrl.isNullOrBlank()) {
+                                onAction(AppAction.PlayDirectUrl("espn-video:${clip.id}", clip.headline, clipUrl))
+                            } else {
+                                android.widget.Toast.makeText(
+                                    rootContext,
+                                    "Clipe de vídeo indisponível no momento.",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                    )
+                }
             }
         }
         SnackbarHost(

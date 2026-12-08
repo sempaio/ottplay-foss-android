@@ -75,6 +75,7 @@ sealed interface AppAction {
     data object ResetForYou : AppAction
     data class SwitchForYouProfile(val id: String) : AppAction
     data class Play(val entry: MediaEntry) : AppAction
+    data class PlayDirectUrl(val id: String, val title: String, val url: String) : AppAction
     data class OpenEpg(val entry: MediaEntry) : AppAction
     data class PlayProgramme(val entry: MediaEntry, val programme: Programme) : AppAction
     data class OpenMovie(val entry: MediaEntry) : AppAction

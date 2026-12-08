@@ -18,6 +18,7 @@ class EveryCineVisualPlanTest {
                 EveryCinePage.LIVE,
                 EveryCinePage.MOVIES,
                 EveryCinePage.SERIES,
+                EveryCinePage.SPORTS,
                 EveryCinePage.FAVORITES,
                 EveryCinePage.DOWNLOADS,
                 EveryCinePage.PROFILE,
@@ -26,6 +27,7 @@ class EveryCineVisualPlanTest {
         )
         assertEquals(EveryCinePage.MOVIES, parseEveryCinePage("CATALOG"))
         assertEquals(EveryCinePage.SERIES, parseEveryCinePage("SERIES"))
+        assertEquals(EveryCinePage.SPORTS, parseEveryCinePage("SPORTS"))
         assertEquals(EveryCinePage.DOWNLOADS, parseEveryCinePage("DOWNLOADS"))
         assertEquals(EveryCinePage.FAVORITES, parseEveryCinePage("FAVORITES"))
         assertEquals(EveryCinePage.HOME, parseEveryCinePage("UNKNOWN"))

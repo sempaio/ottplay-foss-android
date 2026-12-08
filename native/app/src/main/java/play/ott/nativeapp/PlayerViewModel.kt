@@ -476,6 +476,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 repository.preferences.update { it.copy(activeForYouProfileId = action.id) }
             }
             is AppAction.Play -> play(action.entry)
+            is AppAction.PlayDirectUrl -> {
+                val cleanUrl = action.url.trim()
+                if (cleanUrl.startsWith("http://", ignoreCase = true) || cleanUrl.startsWith("https://", ignoreCase = true)) {
+                    play(
+                        entry = MediaEntry(
+                            id = action.id,
+                            sourceId = "__direct_url__",
+                            name = action.title,
+                            url = cleanUrl,
+                            kind = MediaKind.MOVIE,
+                        ),
+                        resolved = PlaybackStream(url = cleanUrl),
+                    )
+                }
+            }
             is AppAction.OpenEpg -> {
                 detailJob?.cancel()
                 updateState { it.copy(epgEntry = action.entry, epgLoading = true, programmes = emptyList()) }

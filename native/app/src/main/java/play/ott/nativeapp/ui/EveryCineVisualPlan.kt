@@ -6,8 +6,8 @@ import play.ott.nativeapp.core.MediaKind
 import play.ott.nativeapp.core.XtreamGroup
 import play.ott.nativeapp.data.RecentPlayback
 
-/** Persistent pages: Home, Live, Movies, Series, Favorites, Downloads, Profile (zero Sports). */
-internal enum class EveryCinePage { HOME, LIVE, MOVIES, SERIES, FAVORITES, DOWNLOADS, PROFILE }
+/** Persistent pages: Home, Live, Movies, Series, Sports, Favorites, Downloads, Profile. */
+internal enum class EveryCinePage { HOME, LIVE, MOVIES, SERIES, SPORTS, FAVORITES, DOWNLOADS, PROFILE }
 
 private val liveSuperscriptRegex = Regex("[¹²³⁴*]")
 private val liveQualityTokensRegex = Regex("\\b(4k|uhd|fhd|full\\s*hd|hd|sd|h\\.?265|hevc|h\\.?264|alt|backup|bkp)\\b")
