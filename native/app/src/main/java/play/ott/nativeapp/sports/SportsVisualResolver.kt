@@ -1,6 +1,7 @@
 package play.ott.nativeapp.sports
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -67,7 +68,7 @@ class SportsVisualResolver(
         if (key.isBlank()) return
         memoryCache[key] = asset
         runCatching {
-            prefs?.edit()?.putString(PREF_KEY_PREFIX + key, json.encodeToString(asset))?.apply()
+            prefs?.edit { putString(PREF_KEY_PREFIX + key, json.encodeToString(asset)) }
         }
     }
 

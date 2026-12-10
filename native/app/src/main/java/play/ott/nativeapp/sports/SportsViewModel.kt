@@ -2,6 +2,7 @@ package play.ott.nativeapp.sports
 
 import android.app.Application
 import android.content.Context
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -11,28 +12,68 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import play.ott.nativeapp.core.MediaEntry
 import java.util.concurrent.ConcurrentHashMap
 
 class SportsViewModel @JvmOverloads constructor(
     application: Application,
-    private val sportsRepository: SportsRepository = SportsRepository(),
-    private val visualResolver: SportsVisualResolver = SportsVisualResolver(application),
+    sportsRepository: SportsRepository? = null,
+    visualResolver: SportsVisualResolver? = null,
 ) : AndroidViewModel(application) {
 
-    private val prefs = application.getSharedPreferences("starlink_sports_prefs", Context.MODE_PRIVATE)
-    private val _uiState = MutableStateFlow(
-        SportsUiState(
-            followedTeams = prefs.getStringSet("followed_teams", emptySet()).orEmpty().toSet(),
-            remindedEventIds = prefs.getStringSet("reminded_events", emptySet()).orEmpty().toSet(),
-        ),
-    )
+    private val sharedHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        SportsRepository.defaultHttpClient()
+    }
+    private val sportsRepository: SportsRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        sportsRepository ?: SportsRepository(sharedHttpClient)
+    }
+    private val visualResolver: SportsVisualResolver by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        visualResolver ?: SportsVisualResolver(application, sharedHttpClient)
+    }
+    private val prefs by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        application.getSharedPreferences("starlink_sports_prefs", Context.MODE_PRIVATE)
+    }
+
+    private val _uiState = MutableStateFlow(SportsUiState())
     val uiState: StateFlow<SportsUiState> = _uiState.asStateFlow()
 
+    @Volatile
+    private var prefsLoaded = false
+    private val prefsMutex = Mutex()
+    private val publishMutex = Mutex()
+
+    @Volatile
     private var rawEvents: List<SportsEvent> = emptyList()
+    @Volatile
     private var latestSportsChannels: List<MediaEntry> = emptyList()
     private val resolvedVisuals = ConcurrentHashMap<String, TeamVisualAsset>()
     private var visualEnrichJob: Job? = null
+    private var catalogFilterJob: Job? = null
+    private var lastCatalogSignature: Triple<Int, String?, String?>? = null
+
+    private suspend fun ensurePrefsLoaded() {
+        if (prefsLoaded) return
+        prefsMutex.withLock {
+            if (prefsLoaded) return
+            val (followed, reminded) = withContext(Dispatchers.IO) {
+                val f = prefs.getStringSet("followed_teams", emptySet()).orEmpty().toSet()
+                val r = prefs.getStringSet("reminded_events", emptySet()).orEmpty().toSet()
+                f to r
+            }
+            prefsLoaded = true
+            if (followed.isNotEmpty() || reminded.isNotEmpty()) {
+                _uiState.update { state ->
+                    state.copy(
+                        followedTeams = state.followedTeams + followed,
+                        remindedEventIds = state.remindedEventIds + reminded,
+                    )
+                }
+            }
+        }
+    }
 
     fun openMatchDetail(event: SportsEvent) {
         _uiState.update {
@@ -43,6 +84,7 @@ class SportsViewModel @JvmOverloads constructor(
             )
         }
         viewModelScope.launch {
+            ensurePrefsLoaded()
             val detail = runCatching { sportsRepository.fetchMatchDetail(event) }
                 .getOrElse { SportsMatchDetail(eventId = event.id) }
             _uiState.update { state ->
@@ -66,8 +108,11 @@ class SportsViewModel @JvmOverloads constructor(
         val updated = _uiState.value.followedTeams.toMutableSet().apply {
             if (!add(teamName)) remove(teamName)
         }
-        prefs.edit().putStringSet("followed_teams", updated).apply()
         _uiState.update { it.copy(followedTeams = updated) }
+        viewModelScope.launch(Dispatchers.IO) {
+            ensurePrefsLoaded()
+            prefs.edit { putStringSet("followed_teams", _uiState.value.followedTeams) }
+        }
     }
 
     fun toggleRemindEvent(eventId: String) {
@@ -75,13 +120,23 @@ class SportsViewModel @JvmOverloads constructor(
         val updated = _uiState.value.remindedEventIds.toMutableSet().apply {
             if (!add(eventId)) remove(eventId)
         }
-        prefs.edit().putStringSet("reminded_events", updated).apply()
         _uiState.update { it.copy(remindedEventIds = updated) }
+        viewModelScope.launch(Dispatchers.IO) {
+            ensurePrefsLoaded()
+            prefs.edit { putStringSet("reminded_events", _uiState.value.remindedEventIds) }
+        }
     }
 
     fun updateCatalogChannels(entries: List<MediaEntry>) {
-        latestSportsChannels = SportsMatcher.filterSportsChannels(entries)
-        publishState()
+        val signature = Triple(entries.size, entries.firstOrNull()?.id, entries.lastOrNull()?.id)
+        if (signature == lastCatalogSignature) return
+        lastCatalogSignature = signature
+        val snapshot = entries.toList()
+        catalogFilterJob?.cancel()
+        catalogFilterJob = viewModelScope.launch(Dispatchers.Default) {
+            latestSportsChannels = SportsMatcher.filterSportsChannels(snapshot)
+            publishStateOnDefault()
+        }
     }
 
     fun loadSports(forceRefresh: Boolean = false) {
@@ -89,17 +144,22 @@ class SportsViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
-                rawEvents = sportsRepository.fetchScoreboards(forceRefresh = forceRefresh)
-                hydrateCachedVisuals(rawEvents)
-                publishState(
+                val fetchedEvents = withContext(Dispatchers.IO) {
+                    ensurePrefsLoaded()
+                    val loaded = sportsRepository.fetchScoreboards(forceRefresh = forceRefresh)
+                    hydrateCachedVisuals(loaded)
+                    loaded
+                }
+                rawEvents = fetchedEvents
+                publishStateOnDefault(
                     isLoading = false,
-                    errorMessage = if (rawEvents.isEmpty()) {
+                    errorMessage = if (fetchedEvents.isEmpty()) {
                         "Não foi possível carregar a agenda esportiva agora."
                     } else null,
                 )
-                enrichSoccerVisualsAsync(rawEvents)
+                enrichSoccerVisualsAsync(fetchedEvents)
             } catch (_: Exception) {
-                publishState(
+                publishStateOnDefault(
                     isLoading = false,
                     errorMessage = "Não foi possível atualizar a agenda esportiva agora.",
                 )
@@ -168,12 +228,12 @@ class SportsViewModel @JvmOverloads constructor(
                     pendingPublish++
                     if (pendingPublish >= 2) {
                         pendingPublish = 0
-                        publishState()
+                        publishStateOnDefault()
                     }
                 }
             }
             if (pendingPublish > 0) {
-                publishState()
+                publishStateOnDefault()
             }
         }
     }
@@ -186,36 +246,43 @@ class SportsViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(selectedDay = day) }
     }
 
-    private fun publishState(
+    private suspend fun publishStateOnDefault(
         isLoading: Boolean = _uiState.value.isLoading,
         errorMessage: String? = _uiState.value.errorMessage,
     ) {
-        val enriched = rawEvents.map { event ->
-            val homeAsset = resolvedVisuals[visualResolver.teamCacheKey(event.homeTeam, event.homeFullName)]
-            val awayAsset = if (event.awayTeam.isNotBlank()) {
-                resolvedVisuals[visualResolver.teamCacheKey(event.awayTeam, event.awayFullName)]
-            } else null
+        publishMutex.withLock {
+            val eventsSnapshot = rawEvents
+            val channelsSnapshot = latestSportsChannels
+            val enriched = withContext(Dispatchers.Default) {
+                val matchedById = SportsMatcher.matchChannelsByEventId(eventsSnapshot, channelsSnapshot)
+                eventsSnapshot.map { event ->
+                    val homeAsset = resolvedVisuals[visualResolver.teamCacheKey(event.homeTeam, event.homeFullName)]
+                    val awayAsset = if (event.awayTeam.isNotBlank()) {
+                        resolvedVisuals[visualResolver.teamCacheKey(event.awayTeam, event.awayFullName)]
+                    } else null
 
-            event.copy(
-                matchedChannels = SportsMatcher.matchChannelsForEvent(event, latestSportsChannels),
-                homePlayerImageUrl = event.homePlayerImageUrl ?: homeAsset?.playerImageUrl,
-                awayPlayerImageUrl = event.awayPlayerImageUrl ?: awayAsset?.playerImageUrl,
-                homePlayerName = event.homePlayerName ?: homeAsset?.playerName,
-                awayPlayerName = event.awayPlayerName ?: awayAsset?.playerName,
-                venueFanartUrl = event.venueFanartUrl ?: homeAsset?.fanartUrl ?: awayAsset?.fanartUrl,
-            )
-        }
-        _uiState.update { state ->
-            val updatedSelected = state.selectedEvent?.let { sel ->
-                enriched.firstOrNull { it.id == sel.id } ?: sel
+                    event.copy(
+                        matchedChannels = matchedById[event.id].orEmpty(),
+                        homePlayerImageUrl = event.homePlayerImageUrl ?: homeAsset?.playerImageUrl,
+                        awayPlayerImageUrl = event.awayPlayerImageUrl ?: awayAsset?.playerImageUrl,
+                        homePlayerName = event.homePlayerName ?: homeAsset?.playerName,
+                        awayPlayerName = event.awayPlayerName ?: awayAsset?.playerName,
+                        venueFanartUrl = event.venueFanartUrl ?: homeAsset?.fanartUrl ?: awayAsset?.fanartUrl,
+                    )
+                }
             }
-            state.copy(
-                isLoading = isLoading,
-                events = enriched,
-                sportsChannels = latestSportsChannels,
-                errorMessage = errorMessage,
-                selectedEvent = updatedSelected,
-            )
+            _uiState.update { state ->
+                val updatedSelected = state.selectedEvent?.let { sel ->
+                    enriched.firstOrNull { it.id == sel.id } ?: sel
+                }
+                state.copy(
+                    isLoading = isLoading,
+                    events = enriched,
+                    sportsChannels = channelsSnapshot,
+                    errorMessage = errorMessage,
+                    selectedEvent = updatedSelected,
+                )
+            }
         }
     }
 

@@ -114,4 +114,42 @@ class SportsMatcherTest {
         assertEquals("68'", match.statusText)
         assertEquals(listOf("Premiere", "SporTV"), match.broadcasts)
     }
+
+    @Test
+    fun matchChannelsByEventId_matchesSameAsSingleEventAndScalesFastOnLargeCatalog() {
+        val largeCatalog = (1..5_000).map { i ->
+            when {
+                i % 250 == 0 -> channel("ch-$i", "Premiere Clubes $i FHD", "Esportes | Brasileirão")
+                i % 190 == 0 -> channel("ch-$i", "ESPN Brasil $i HD", "Esportes")
+                i % 170 == 0 -> channel("ch-$i", "TNT Sports $i HD", "Esportes")
+                else -> channel("ch-$i", "Canal Variedades $i HD", "Entretenimento")
+            }
+        }
+        val sampleEvents = (1..60).map { idx ->
+            SportsEvent(
+                id = "soccer/bra.1:$idx",
+                sport = if (idx % 3 == 0) SportCategory.BASKETBALL else SportCategory.SOCCER,
+                leagueName = if (idx % 3 == 0) "NBA" else "Brasileirão Série A",
+                title = "Time A $idx x Time B $idx",
+                homeTeam = "Flamengo",
+                awayTeam = "Palmeiras",
+                isLive = idx <= 5,
+                broadcasts = listOf(if (idx % 2 == 0) "Premiere" else "ESPN"),
+            )
+        }
+
+        val startNs = System.nanoTime()
+        val filteredChannels = SportsMatcher.filterSportsChannels(largeCatalog)
+        val batchMatched = SportsMatcher.matchChannelsByEventId(sampleEvents, filteredChannels)
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+
+        assertTrue(filteredChannels.isNotEmpty(), "Expected sports channels to be filtered")
+        assertEquals(sampleEvents.size, batchMatched.size)
+        for (ev in sampleEvents.take(10)) {
+            val expectedIds = SportsMatcher.matchChannelsForEvent(ev, filteredChannels).map { it.id }
+            val actualIds = batchMatched[ev.id].orEmpty().map { it.id }
+            assertEquals(expectedIds, actualIds, "Batch match mismatch for ${ev.id}")
+        }
+        assertTrue(elapsedMs < 5_000L, "Filtering + batch matching took too long: ${elapsedMs}ms")
+    }
 }

@@ -7,6 +7,10 @@ import java.text.Normalizer
 
 object SportsMatcher {
 
+    private val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+    private val NON_ALNUM_SPACE_REGEX = Regex("[^a-z0-9\\s]")
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
+
     private val SPORTS_KEYWORDS = listOf(
         "esporte", "esportes", "sport", "sports", "premiere", "sportv", "spor tv",
         "espn", "tnt sports", "cazetv", "caze tv", "combate", "bandsports",
@@ -36,11 +40,10 @@ object SportsMatcher {
     internal fun normalize(text: String?): String {
         if (text.isNullOrBlank()) return ""
         val decomposed = Normalizer.normalize(text, Normalizer.Form.NFD)
-        return decomposed
-            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+        return DIACRITICS_REGEX.replace(decomposed, "")
             .lowercase()
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .let { NON_ALNUM_SPACE_REGEX.replace(it, " ") }
+            .let { MULTI_SPACE_REGEX.replace(it, " ") }
             .trim()
     }
 
@@ -51,10 +54,10 @@ object SportsMatcher {
 
     fun isSportsChannel(entry: MediaEntry): Boolean {
         if (entry.kind != MediaKind.LIVE) return false
-        val haystacks = listOf(normalize(entry.name), normalize(entry.group))
-        return haystacks.any { text ->
-            text.isNotBlank() && SPORTS_KEYWORDS.any { kw -> text.contains(kw) }
-        }
+        val nameNorm = normalize(entry.name)
+        if (nameNorm.isNotBlank() && SPORTS_KEYWORDS.any { kw -> nameNorm.contains(kw) }) return true
+        val groupNorm = normalize(entry.group)
+        return groupNorm.isNotBlank() && SPORTS_KEYWORDS.any { kw -> groupNorm.contains(kw) }
     }
 
     fun filterSportsChannels(entries: List<MediaEntry>): List<MediaEntry> {
@@ -68,6 +71,35 @@ object SportsMatcher {
         maxResults: Int = 6,
     ): List<MediaEntry> {
         if (sportsChannels.isEmpty()) return emptyList()
+        val normalizedChannels = sportsChannels.mapNotNull { ch ->
+            normalize(ch.name).takeIf { it.isNotBlank() }?.let { ch to it }
+        }
+        return matchPreNormalized(event, normalizedChannels, maxResults)
+    }
+
+    fun matchChannelsByEventId(
+        events: List<SportsEvent>,
+        sportsChannels: List<MediaEntry>,
+        maxResults: Int = 6,
+    ): Map<String, List<MediaEntry>> {
+        if (events.isEmpty() || sportsChannels.isEmpty()) return emptyMap()
+        val normalizedChannels = sportsChannels.mapNotNull { ch ->
+            normalize(ch.name).takeIf { it.isNotBlank() }?.let { ch to it }
+        }
+        if (normalizedChannels.isEmpty()) return emptyMap()
+        return buildMap(events.size) {
+            for (event in events) {
+                put(event.id, matchPreNormalized(event, normalizedChannels, maxResults))
+            }
+        }
+    }
+
+    private fun matchPreNormalized(
+        event: SportsEvent,
+        normalizedChannels: List<Pair<MediaEntry, String>>,
+        maxResults: Int,
+    ): List<MediaEntry> {
+        if (normalizedChannels.isEmpty()) return emptyList()
 
         val scored = mutableListOf<Pair<MediaEntry, Int>>()
         val normalizedBroadcasts = event.broadcasts.map { normalize(it) }.filter { it.isNotBlank() }
@@ -75,9 +107,7 @@ object SportsMatcher {
         val awayNorm = normalize(event.awayTeam)
         val leagueNorm = normalize(event.leagueName)
 
-        for (channel in sportsChannels) {
-            val chName = normalize(channel.name)
-            if (chName.isBlank()) continue
+        for ((channel, chName) in normalizedChannels) {
             var score = 0
 
             // 1. Direct broadcast network match

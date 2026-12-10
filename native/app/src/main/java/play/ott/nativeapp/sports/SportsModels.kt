@@ -5,6 +5,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
+private val SAO_PAULO_ZONE: ZoneId = ZoneId.of("America/Sao_Paulo")
+
 enum class SportCategory(val labelPt: String) {
     ALL("Todos"),
     SOCCER("Futebol"),
@@ -58,14 +60,17 @@ data class SportsEvent(
     val awayPlayerName: String? = null,
     val venueFanartUrl: String? = null,
 ) {
+    private val cachedLocalDateBr: LocalDate? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        startTimeIso?.takeIf { it.isNotBlank() }?.let { iso ->
+            runCatching {
+                Instant.parse(iso).atZone(SAO_PAULO_ZONE).toLocalDate()
+            }.getOrNull()
+        }
+    }
+
     fun leaguePath(): String = id.substringBefore(':', "")
 
-    fun localDateBr(): LocalDate? {
-        if (startTimeIso.isNullOrBlank()) return null
-        return runCatching {
-            Instant.parse(startTimeIso).atZone(ZoneId.of("America/Sao_Paulo")).toLocalDate()
-        }.getOrNull()
-    }
+    fun localDateBr(): LocalDate? = cachedLocalDateBr
 }
 
 enum class MatchDetailTab(val labelPt: String) {
@@ -168,7 +173,7 @@ data class SportsUiState(
             // para evitar esvaziar "Hoje" caso o relógio do aparelho divirja do servidor.
             val anchorDate = events.firstOrNull { it.isLive }?.localDateBr()
                 ?: events.mapNotNull { it.localDateBr() }.minOrNull()
-                ?: LocalDate.now(ZoneId.of("America/Sao_Paulo"))
+                ?: LocalDate.now(SAO_PAULO_ZONE)
             return when (selectedDay) {
                 SportsDayFilter.YESTERDAY -> categoryEvents.filter {
                     it.isCompleted || it.localDateBr()?.isBefore(anchorDate) == true

@@ -106,7 +106,8 @@ internal fun EveryCineSportsScreen(
         }
     }
 
-    LaunchedEffect(state.entries) {
+    LaunchedEffect(isActivePage, state.entries) {
+        if (!isActivePage) return@LaunchedEffect
         sportsViewModel.updateCatalogChannels(state.entries)
     }
 
@@ -115,6 +116,11 @@ internal fun EveryCineSportsScreen(
             sportsViewModel.loadSports(forceRefresh = false)
         }
     }
+
+    val filteredEvents = remember(uiState.events, uiState.selectedCategory, uiState.selectedDay) {
+        uiState.filteredEvents
+    }
+    val liveCount = remember(filteredEvents) { filteredEvents.count { it.isLive } }
 
     val bgBrush = Brush.verticalGradient(listOf(sportsBgTop, sportsBgMid, sportsBgBottom))
 
@@ -148,7 +154,7 @@ internal fun EveryCineSportsScreen(
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
-                            if (uiState.liveEvents.isNotEmpty()) {
+                            if (liveCount > 0) {
                                 Spacer(Modifier.width(10.dp))
                                 Surface(
                                     shape = RoundedCornerShape(50),
@@ -156,7 +162,7 @@ internal fun EveryCineSportsScreen(
                                     border = BorderStroke(1.dp, sportsAccentPink),
                                 ) {
                                     Text(
-                                        text = "${uiState.liveEvents.size} AO VIVO",
+                                        text = "$liveCount AO VIVO",
                                         color = sportsAccentPink,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
@@ -276,24 +282,24 @@ internal fun EveryCineSportsScreen(
             }
 
             // Lista / Carrossel de partidas do dia selecionado
-            if (uiState.filteredEvents.isNotEmpty()) {
+            if (filteredEvents.isNotEmpty()) {
                 item {
                     SportsSectionHeader(
                         title = when (uiState.selectedDay) {
-                            SportsDayFilter.YESTERDAY -> "Resultados de Ontem (${uiState.filteredEvents.size})"
-                            SportsDayFilter.TODAY -> "Jogos de Hoje (${uiState.filteredEvents.size})"
-                            SportsDayFilter.TOMORROW -> "Jogos de Amanhã (${uiState.filteredEvents.size})"
-                            SportsDayFilter.UPCOMING -> "Próximos Jogos (${uiState.filteredEvents.size})"
+                            SportsDayFilter.YESTERDAY -> "Resultados de Ontem (${filteredEvents.size})"
+                            SportsDayFilter.TODAY -> "Jogos de Hoje (${filteredEvents.size})"
+                            SportsDayFilter.TOMORROW -> "Jogos de Amanhã (${filteredEvents.size})"
+                            SportsDayFilter.UPCOMING -> "Próximos Jogos (${filteredEvents.size})"
                         },
-                        accent = if (uiState.liveEvents.isNotEmpty()) sportsAccentPink else sportsCyan,
+                        accent = if (liveCount > 0) sportsAccentPink else sportsCyan,
                     )
                 }
                 item {
-                    val orderedEvents = remember(uiState.filteredEvents, uiState.followedTeams) {
+                    val orderedEvents = remember(filteredEvents, uiState.followedTeams) {
                         if (uiState.followedTeams.isEmpty()) {
-                            uiState.filteredEvents.take(40)
+                            filteredEvents.take(40)
                         } else {
-                            uiState.filteredEvents.sortedByDescending { ev ->
+                            filteredEvents.sortedByDescending { ev ->
                                 uiState.followedTeams.contains(ev.homeTeam) || uiState.followedTeams.contains(ev.awayTeam)
                             }.take(40)
                         }
@@ -725,8 +731,8 @@ private fun TeamBadgeColumn(
     logoUrl: String?,
     record: String?,
     accent: Color,
-    compact: Boolean = false,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val context = LocalContext.current
     val badgeSize = if (compact) 42.dp else 56.dp
