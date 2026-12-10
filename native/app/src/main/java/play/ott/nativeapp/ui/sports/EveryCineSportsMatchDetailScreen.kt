@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -398,6 +399,9 @@ private fun MatchHeroHeader(
 ) {
     val context = LocalContext.current
     val hasScore = event.isLive || event.isCompleted
+    val heroBgImage = detail?.venueImageUrl?.takeIf { it.isNotBlank() } ?: event.venueFanartUrl
+    val homeColor = parseHexColorOrDefault(event.homeColorHex, accentCyan)
+    val awayColor = parseHexColorOrDefault(event.awayColorHex, accentGold)
     val statusBadge = when {
         event.isLive -> "AO VIVO · ${event.statusText.ifBlank { "Em andamento" }}"
         event.isCompleted -> "Encerrado"
@@ -411,10 +415,10 @@ private fun MatchHeroHeader(
             .fillMaxWidth()
             .height(290.dp + safeTop),
     ) {
-        if (!detail?.venueImageUrl.isNullOrBlank()) {
+        if (!heroBgImage.isNullOrBlank()) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
-                    .data(detail?.venueImageUrl)
+                    .data(heroBgImage)
                     .crossfade(true)
                     .build(),
                 contentDescription = detail?.venueName,
@@ -426,10 +430,41 @@ private fun MatchHeroHeader(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.radialGradient(
-                            colors = listOf(Color(0xFF1E2D45), Color(0xFF0A0F18)),
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                homeColor.copy(alpha = 0.42f),
+                                Color(0xFF0A0F18),
+                                awayColor.copy(alpha = 0.42f),
+                            ),
                         ),
                     ),
+            )
+        }
+
+        if (!event.homePlayerImageUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(event.homePlayerImageUrl).crossfade(true).build(),
+                contentDescription = event.homePlayerName,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier
+                    .width(136.dp)
+                    .height(166.dp)
+                    .align(Alignment.BottomStart)
+                    .alpha(0.86f),
+            )
+        }
+        if (!event.awayPlayerImageUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(event.awayPlayerImageUrl).crossfade(true).build(),
+                contentDescription = event.awayPlayerName,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier
+                    .width(136.dp)
+                    .height(166.dp)
+                    .align(Alignment.BottomEnd)
+                    .alpha(0.86f),
             )
         }
 
@@ -466,14 +501,15 @@ private fun MatchHeroHeader(
                 }
             }
 
-            if (!detail?.oddsText.isNullOrBlank()) {
+            val oddsLabel = detail?.oddsText
+            if (!oddsLabel.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = accentGold.copy(alpha = 0.22f),
                     border = BorderStroke(1.dp, accentGold.copy(alpha = 0.5f)),
                 ) {
                     Text(
-                        text = detail!!.oddsText!!,
+                        text = oddsLabel,
                         color = Color(0xFFFFEEB8),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -541,10 +577,11 @@ private fun MatchHeroHeader(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
-            if (!detail?.venueName.isNullOrBlank()) {
+            val venueLabel = detail?.venueName
+            if (!venueLabel.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = detail!!.venueName!!,
+                    text = venueLabel,
                     color = Color.White.copy(alpha = 0.58f),
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -1094,7 +1131,7 @@ private fun formatDetailDateBr(iso: String?): String? {
     if (iso.isNullOrBlank()) return null
     return runCatching {
         val zdt = Instant.parse(iso).atZone(ZoneId.of("America/Sao_Paulo"))
-        val fmt = DateTimeFormatter.ofPattern("EEE, d MMM 'às' HH:mm 'BRT'", Locale("pt", "BR"))
+        val fmt = DateTimeFormatter.ofPattern("EEE, d MMM 'às' HH:mm 'BRT'", Locale.forLanguageTag("pt-BR"))
         zdt.format(fmt)
     }.getOrNull()
 }

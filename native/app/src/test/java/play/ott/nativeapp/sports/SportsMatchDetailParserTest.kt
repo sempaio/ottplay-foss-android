@@ -115,7 +115,10 @@ class SportsMatchDetailParserTest {
         assertEquals(1, detail.lineups.size)
         assertEquals("4-2-3-1", detail.lineups[0].formation)
         assertEquals("C. Kelleher", detail.lineups[0].players[0].name)
+        assertEquals("Goleiro", detail.lineups[0].players[0].position)
         assertTrue(detail.lineups[0].players[0].isStarter)
+        assertEquals("I. Thiago", detail.lineups[0].players[1].name)
+        assertEquals("Atacante (Reserva)", detail.lineups[0].players[1].position)
 
         assertEquals(1, detail.standings.size)
         assertEquals("Arsenal", detail.standings[0].rows[0].teamName)

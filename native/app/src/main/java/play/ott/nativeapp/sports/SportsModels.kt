@@ -46,7 +46,20 @@ data class SportsEvent(
     val startTimeIso: String? = null,
     val broadcasts: List<String> = emptyList(),
     val matchedChannels: List<MediaEntry> = emptyList(),
+    val homeTeamId: String? = null,
+    val awayTeamId: String? = null,
+    val homeFullName: String? = null,
+    val awayFullName: String? = null,
+    val homeColorHex: String? = null,
+    val awayColorHex: String? = null,
+    val homePlayerImageUrl: String? = null,
+    val awayPlayerImageUrl: String? = null,
+    val homePlayerName: String? = null,
+    val awayPlayerName: String? = null,
+    val venueFanartUrl: String? = null,
 ) {
+    fun leaguePath(): String = id.substringBefore(':', "")
+
     fun localDateBr(): LocalDate? {
         if (startTimeIso.isNullOrBlank()) return null
         return runCatching {

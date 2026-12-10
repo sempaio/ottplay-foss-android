@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -431,53 +432,110 @@ private fun StadiumMatchCard(
     onDetails: () -> Unit,
 ) {
     val context = LocalContext.current
-    val cardGradient = if (event.isLive) {
-        Brush.linearGradient(listOf(Color(0xFF1A1030), Color(0xFF0E1D38), Color(0xFF091426)))
-    } else {
-        Brush.linearGradient(listOf(Color(0xFF10203B), Color(0xFF0B162B), Color(0xFF091120)))
-    }
+    val homeColor = parseHexColorOrDefault(event.homeColorHex, sportsCyan)
+    val awayColor = parseHexColorOrDefault(event.awayColorHex, sportsAccentPink)
+    val cardGradient = Brush.horizontalGradient(
+        listOf(
+            homeColor.copy(alpha = 0.42f),
+            Color(0xFF0A1222),
+            awayColor.copy(alpha = 0.42f),
+        ),
+    )
     val borderBrush = if (event.isLive) {
         Brush.linearGradient(listOf(sportsAccentPink, sportsCyan))
     } else {
-        Brush.linearGradient(listOf(sportsCyan.copy(alpha = 0.45f), sportsAccentPink.copy(alpha = 0.3f)))
+        Brush.linearGradient(listOf(homeColor.copy(alpha = 0.65f), awayColor.copy(alpha = 0.65f)))
     }
+    val hasPlayerPhotos = !event.homePlayerImageUrl.isNullOrBlank() || !event.awayPlayerImageUrl.isNullOrBlank()
 
     Surface(
         modifier = Modifier
-            .width(324.dp)
+            .width(332.dp)
             .clip(RoundedCornerShape(24.dp))
-            .border(1.2.dp, borderBrush, RoundedCornerShape(24.dp))
+            .border(1.3.dp, borderBrush, RoundedCornerShape(24.dp))
             .clickable(onClick = onWatch),
-        color = Color.Transparent,
+        color = Color(0xFF091120),
         shape = RoundedCornerShape(24.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 216.dp)
                 .background(cardGradient),
         ) {
-            if (!event.homeLogo.isNullOrBlank()) {
+            if (!event.venueFanartUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(event.venueFanartUrl).crossfade(true).build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .alpha(0.22f),
+                )
+            }
+
+            if (!event.homePlayerImageUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(event.homePlayerImageUrl).crossfade(true).build(),
+                    contentDescription = event.homePlayerName,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .width(126.dp)
+                        .height(148.dp)
+                        .align(Alignment.BottomStart)
+                        .alpha(0.92f),
+                )
+            } else if (!event.homeLogo.isNullOrBlank()) {
                 AsyncImage(
                     model = ImageRequest.Builder(context).data(event.homeLogo).crossfade(true).build(),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(156.dp)
+                        .size(136.dp)
                         .align(Alignment.CenterStart)
-                        .alpha(0.11f),
+                        .alpha(0.15f),
                 )
             }
-            if (!event.awayLogo.isNullOrBlank()) {
+
+            if (!event.awayPlayerImageUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(event.awayPlayerImageUrl).crossfade(true).build(),
+                    contentDescription = event.awayPlayerName,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier
+                        .width(126.dp)
+                        .height(148.dp)
+                        .align(Alignment.BottomEnd)
+                        .alpha(0.92f),
+                )
+            } else if (!event.awayLogo.isNullOrBlank()) {
                 AsyncImage(
                     model = ImageRequest.Builder(context).data(event.awayLogo).crossfade(true).build(),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(156.dp)
+                        .size(136.dp)
                         .align(Alignment.CenterEnd)
-                        .alpha(0.11f),
+                        .alpha(0.15f),
                 )
             }
+
+            // Scrim para manter placar, nomes e rodapé legíveis sobre as fotos dos atletas
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xA6070C17),
+                                Color(0x45070C17),
+                                Color(0xEE070C17),
+                            ),
+                        ),
+                    ),
+            )
 
             Column(
                 modifier = Modifier
@@ -517,7 +575,7 @@ private fun StadiumMatchCard(
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(if (hasPlayerPhotos) 22.dp else 16.dp))
 
                 if (event.awayTeam.isNotBlank()) {
                     Row(
@@ -529,7 +587,8 @@ private fun StadiumMatchCard(
                             name = event.homeTeam,
                             logoUrl = event.homeLogo,
                             record = event.homeRecord,
-                            accent = sportsCyan,
+                            accent = homeColor,
+                            compact = hasPlayerPhotos,
                             modifier = Modifier.weight(1f),
                         )
 
@@ -540,17 +599,24 @@ private fun StadiumMatchCard(
                             if (event.isLive || event.isCompleted) {
                                 Text(
                                     text = "${event.homeScore ?: "0"} × ${event.awayScore ?: "0"}",
-                                    fontSize = 22.sp,
+                                    fontSize = 24.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (event.isLive) sportsCyan else Color.White,
                                 )
                             } else {
-                                Text(
-                                    text = "VS",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = sportsMuted,
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xCC0C1628),
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                                ) {
+                                    Text(
+                                        text = "VS",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = sportsWhite,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
                             }
                         }
 
@@ -558,7 +624,8 @@ private fun StadiumMatchCard(
                             name = event.awayTeam,
                             logoUrl = event.awayLogo,
                             record = event.awayRecord,
-                            accent = sportsAccentPink,
+                            accent = awayColor,
+                            compact = hasPlayerPhotos,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -574,7 +641,25 @@ private fun StadiumMatchCard(
                     )
                 }
 
-                Spacer(Modifier.height(16.dp))
+                val featuredPlayers = listOfNotNull(
+                    event.homePlayerName?.takeIf { it.isNotBlank() },
+                    event.awayPlayerName?.takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
+                if (featuredPlayers.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = featuredPlayers,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -640,19 +725,22 @@ private fun TeamBadgeColumn(
     logoUrl: String?,
     record: String?,
     accent: Color,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val badgeSize = if (compact) 42.dp else 56.dp
+    val logoSize = if (compact) 28.dp else 40.dp
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .size(56.dp)
+                .size(badgeSize)
                 .clip(CircleShape)
                 .background(Color(0xFFEAF2FF))
-                .border(2.dp, accent.copy(alpha = 0.7f), CircleShape),
+                .border(2.dp, accent.copy(alpha = 0.85f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             if (!logoUrl.isNullOrBlank()) {
@@ -661,14 +749,14 @@ private fun TeamBadgeColumn(
                     contentDescription = name,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(logoSize)
                         .padding(2.dp),
                 )
             } else {
-                Text("⚽", fontSize = 24.sp)
+                Text("⚽", fontSize = if (compact) 18.sp else 24.sp)
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = name,
             fontSize = 13.sp,
@@ -687,6 +775,12 @@ private fun TeamBadgeColumn(
             )
         }
     }
+}
+
+internal fun parseHexColorOrDefault(hex: String?, fallback: Color): Color {
+    val clean = hex?.trim()?.removePrefix("#").orEmpty()
+    if (clean.length != 6) return fallback
+    return runCatching { Color(("FF$clean").toLong(16)) }.getOrElse { fallback }
 }
 
 @Composable

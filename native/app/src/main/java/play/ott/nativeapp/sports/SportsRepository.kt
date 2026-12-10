@@ -84,7 +84,7 @@ class SportsRepository(
         return runCatching {
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return emptyList()
-                val body = response.body?.string().orEmpty()
+                val body = response.body.string()
                 if (body.isBlank()) return emptyList()
                 parseEspnScoreboard(body, league)
             }
@@ -112,17 +112,33 @@ class SportsRepository(
                 it.jsonObject["homeAway"]?.jsonPrimitive?.contentOrNull == "away"
             }?.jsonObject ?: competitors?.getOrNull(1)?.jsonObject
 
-            val homeTeam = homeObj?.get("team")?.jsonObject?.get("shortDisplayName")?.jsonPrimitive?.contentOrNull
-                ?: homeObj?.get("team")?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull
+            val homeTeamObj = homeObj?.get("team")?.jsonObject
+            val awayTeamObj = awayObj?.get("team")?.jsonObject
+            val homeTeamId = homeTeamObj?.get("id")?.jsonPrimitive?.contentOrNull
+            val awayTeamId = awayTeamObj?.get("id")?.jsonPrimitive?.contentOrNull
+            val homeFullName = homeTeamObj?.get("displayName")?.jsonPrimitive?.contentOrNull
+            val awayFullName = awayTeamObj?.get("displayName")?.jsonPrimitive?.contentOrNull
+            val homeTeam = homeTeamObj?.get("shortDisplayName")?.jsonPrimitive?.contentOrNull
+                ?: homeFullName
                 ?: homeObj?.get("athlete")?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull
                 ?: title
-            val awayTeam = awayObj?.get("team")?.jsonObject?.get("shortDisplayName")?.jsonPrimitive?.contentOrNull
-                ?: awayObj?.get("team")?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull
+            val awayTeam = awayTeamObj?.get("shortDisplayName")?.jsonPrimitive?.contentOrNull
+                ?: awayFullName
                 ?: awayObj?.get("athlete")?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull
                 ?: ""
 
-            val homeLogo = homeObj?.get("team")?.jsonObject?.get("logo")?.jsonPrimitive?.contentOrNull
-            val awayLogo = awayObj?.get("team")?.jsonObject?.get("logo")?.jsonPrimitive?.contentOrNull
+            val homeLogo = homeTeamObj?.get("logo")?.jsonPrimitive?.contentOrNull
+            val awayLogo = awayTeamObj?.get("logo")?.jsonPrimitive?.contentOrNull
+            val homeColorHex = pickReadableTeamColor(
+                homeTeamObj?.get("color")?.jsonPrimitive?.contentOrNull,
+                homeTeamObj?.get("alternateColor")?.jsonPrimitive?.contentOrNull,
+            )
+            val awayColorHex = pickReadableTeamColor(
+                awayTeamObj?.get("color")?.jsonPrimitive?.contentOrNull,
+                awayTeamObj?.get("alternateColor")?.jsonPrimitive?.contentOrNull,
+            )
+            val (homePlayerName, homePlayerImageUrl) = extractLeaderHeadshot(homeObj)
+            val (awayPlayerName, awayPlayerImageUrl) = extractLeaderHeadshot(awayObj)
             val homeScore = homeObj?.get("score")?.jsonPrimitive?.contentOrNull
             val awayScore = awayObj?.get("score")?.jsonPrimitive?.contentOrNull
             val homeRecord = (homeObj?.get("records") as? JsonArray)?.firstOrNull()?.jsonObject?.get("summary")?.jsonPrimitive?.contentOrNull
@@ -165,6 +181,16 @@ class SportsRepository(
                 isCompleted = state == "post",
                 startTimeIso = dateIso,
                 broadcasts = broadcasts.distinct(),
+                homeTeamId = homeTeamId,
+                awayTeamId = awayTeamId,
+                homeFullName = homeFullName ?: homeTeam,
+                awayFullName = (awayFullName ?: awayTeam).takeIf { it.isNotBlank() },
+                homeColorHex = homeColorHex,
+                awayColorHex = awayColorHex,
+                homePlayerImageUrl = homePlayerImageUrl,
+                awayPlayerImageUrl = awayPlayerImageUrl,
+                homePlayerName = homePlayerName,
+                awayPlayerName = awayPlayerName,
             )
         }
     }
@@ -191,7 +217,7 @@ class SportsRepository(
         val parsed = runCatching {
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@runCatching SportsMatchDetail(eventId = event.id)
-                val body = response.body?.string().orEmpty()
+                val body = response.body.string()
                 if (body.isBlank()) return@runCatching SportsMatchDetail(eventId = event.id)
                 parseEspnMatchDetail(body, event)
             }
@@ -279,12 +305,20 @@ class SportsRepository(
                         ?: athlete["shortName"]?.jsonPrimitive?.contentOrNull
                         ?: return@mapNotNull null
                     val jersey = pObj["jersey"]?.jsonPrimitive?.contentOrNull ?: "-"
-                    val pos = pObj["position"]?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull ?: ""
+                    val rawPos = pObj["position"]?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull
+                        ?: pObj["position"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull
+                        ?: ""
+                    val pos = translatePositionLabel(rawPos)
                     val starter = pObj["starter"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+                    val finalPos = when {
+                        starter -> pos
+                        pos.isBlank() || pos.equals("Reserva", ignoreCase = true) -> "Reserva"
+                        else -> "$pos (Reserva)"
+                    }
                     MatchLineupPlayer(
                         jersey = jersey,
                         name = pName,
-                        position = if (starter) pos else if (pos.isBlank()) "Reserva" else "$pos (Reserva)",
+                        position = finalPos,
                         isStarter = starter,
                     )
                 }.sortedByDescending { it.isStarter }
@@ -303,7 +337,11 @@ class SportsRepository(
                     val ath = aObj["athlete"]?.jsonObject ?: return@mapNotNull null
                     val pName = ath["displayName"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
                     val jersey = ath["jersey"]?.jsonPrimitive?.contentOrNull ?: "-"
-                    val pos = ath["position"]?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull ?: ""
+                    val pos = translatePositionLabel(
+                        ath["position"]?.jsonObject?.get("displayName")?.jsonPrimitive?.contentOrNull
+                            ?: ath["position"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull
+                            ?: "",
+                    )
                     val starter = aObj["starter"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
                     MatchLineupPlayer(jersey = jersey, name = pName, position = pos, isStarter = starter)
                 }.sortedByDescending { it.isStarter }
@@ -399,6 +437,75 @@ class SportsRepository(
             standings = standingGroups,
             videos = videos,
         )
+    }
+
+    private fun extractLeaderHeadshot(competitorObj: JsonObject?): Pair<String?, String?> {
+        val leaderCats = (competitorObj?.get("leaders") as? JsonArray).orEmpty()
+        for (cat in leaderCats) {
+            val entries = (cat as? JsonObject)?.get("leaders") as? JsonArray ?: continue
+            for (entry in entries) {
+                val athlete = (entry as? JsonObject)?.get("athlete")?.jsonObject ?: continue
+                val headshot = athlete["headshot"]?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("http") }
+                if (headshot != null) {
+                    val name = athlete["shortName"]?.jsonPrimitive?.contentOrNull
+                        ?: athlete["displayName"]?.jsonPrimitive?.contentOrNull
+                    return name to headshot
+                }
+            }
+        }
+        return null to null
+    }
+
+    internal fun pickReadableTeamColor(primaryRaw: String?, alternateRaw: String?): String? {
+        fun clean(raw: String?): String? {
+            val hex = raw?.trim()?.removePrefix("#")?.uppercase().orEmpty()
+            return if (hex.matches(Regex("^[0-9A-F]{6}$"))) hex else null
+        }
+        fun isTooPlainOrExtreme(hex: String): Boolean {
+            if (hex == "FFFFFF" || hex == "000000") return true
+            val r = hex.substring(0, 2).toInt(16)
+            val g = hex.substring(2, 4).toInt(16)
+            val b = hex.substring(4, 6).toInt(16)
+            val luma = 0.299 * r + 0.587 * g + 0.114 * b
+            return luma > 225.0 || luma < 14.0
+        }
+        val primary = clean(primaryRaw)
+        val alternate = clean(alternateRaw)
+        if (primary != null && !isTooPlainOrExtreme(primary)) return primary
+        if (alternate != null && !isTooPlainOrExtreme(alternate)) return alternate
+        return primary ?: alternate
+    }
+
+    internal fun translatePositionLabel(raw: String): String {
+        val cleaned = raw.trim()
+        if (cleaned.isBlank()) return ""
+        return when (cleaned.lowercase()) {
+            "goalkeeper", "gk" -> "Goleiro"
+            "defender", "def" -> "Defensor"
+            "center back", "centre back", "centre-back", "center-back", "central defender", "cb" -> "Zagueiro"
+            "right back", "right-back", "right defender", "right wing-back", "right wingback", "rb", "rwb" -> "Lateral-direito"
+            "left back", "left-back", "left defender", "left wing-back", "left wingback", "lb", "lwb" -> "Lateral-esquerdo"
+            "wing-back", "wingback", "full back", "full-back" -> "Lateral"
+            "sweeper" -> "Líbero"
+            "defensive midfielder", "defensive midfield", "cdm", "dm" -> "Volante"
+            "attacking midfielder", "attacking midfield", "cam", "am" -> "Meia-atacante"
+            "right midfielder", "right midfield", "rm" -> "Meia-direita"
+            "left midfielder", "left midfield", "lm" -> "Meia-esquerda"
+            "midfielder", "central midfielder", "center midfielder", "centre midfielder", "midfield", "cm", "mf" -> "Meio-campista"
+            "center forward", "centre forward", "centre-forward", "center-forward", "striker", "cf", "st" -> "Centroavante"
+            "right winger", "right wing", "right forward", "rw" -> "Ponta-direita"
+            "left winger", "left wing", "left forward", "lw" -> "Ponta-esquerda"
+            "winger", "wing" -> "Ponta"
+            "second striker", "ss" -> "Segundo atacante"
+            "forward", "attacker", "fw" -> "Atacante"
+            "substitute", "sub" -> "Reserva"
+            "point guard", "pg", "guard" -> "Armador"
+            "shooting guard", "sg" -> "Ala-armador"
+            "small forward", "sf" -> "Ala"
+            "power forward", "pf" -> "Ala-pivô"
+            "center", "c" -> "Pivô"
+            else -> cleaned
+        }
     }
 
     private fun parseNumericStat(raw: String): Float? {
