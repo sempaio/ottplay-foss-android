@@ -141,8 +141,8 @@ internal object LiveBackupChannelSelector {
             .distinctBy { it.id }
             .sortedWith(
                 compareBy<MediaEntry>(
-                    { displayQualityOrder(it) },
                     { if (StableStreamBadge.isStableDirectChannel(it)) 0 else 1 },
+                    { displayQualityOrder(it) },
                     { it.name.lowercase(Locale.ROOT) },
                 )
             )

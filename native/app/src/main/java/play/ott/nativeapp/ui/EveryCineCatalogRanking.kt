@@ -132,6 +132,7 @@ internal object EveryCineCatalogRanking {
                 else -> 180
             }
             MediaKind.LIVE -> when {
+                hasAny(norm, "tv aberta & fast", "tv aberta e fast", "pluto", "fast br", "canais abertos") -> 980
                 hasAny(norm, "globo capitais", "globo sp", "globo rj") -> 960
                 hasAny(norm, "globo") -> 910
                 hasAny(norm, "esporte", "sport", "futebol", "premiere", "ppv", "espn", "sportv", "jogos") -> 860
@@ -276,6 +277,7 @@ internal object EveryCineCatalogRanking {
                 hasAny(norm, "cartoon", "disney", "nickelodeon", "gloob", "boomerang", "mtv", "bis", "nosso futebol", "paramount", "amc", "sony", "tlc", "home & health", "food network", "cultura", "redetv", "rede tv") -> 320.0
                 else -> 0.0
             }
+            if (StableStreamBadge.isStableDirectChannel(entry)) score += 350.0
             if (entry.logo.isNotBlank()) score += 45.0
             if (hasAny(norm, "fhd", "4k", "uhd")) score += 20.0
             score += deterministicMixScore(entry.id) * 0.75

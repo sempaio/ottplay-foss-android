@@ -38,6 +38,7 @@ internal fun deduplicateLiveEntries(entries: List<MediaEntry>): List<MediaEntry>
 private fun liveVariantScore(entry: MediaEntry): Int {
     val n = entry.name.lowercase()
     var score = 0
+    if (StableStreamBadge.isStableDirectChannel(entry)) score += 200
     if (entry.logo.isNotBlank()) score += 50
     val isHevc = n.contains("h.265") || n.contains("h265") || n.contains("hevc")
     score += when {

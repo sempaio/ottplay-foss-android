@@ -121,6 +121,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private data class PendingPlay(val entry: MediaEntry, val stream: PlaybackStream, val positionMs: Long, val preserveNotice: Boolean = false)
     private val telemetryClient by lazy { play.ott.nativeapp.data.PlaybackTelemetryClient() }
     private val liveFailoverSession = play.ott.nativeapp.playback.LiveFailoverSession()
+    private var liveWatchdogJob: Job? = null
+    private val resolvedPosterKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val posterSemaphore = kotlinx.coroutines.sync.Semaphore(2)
     private val downloadManager = play.ott.nativeapp.download.OfflineDownloadManager.getInstance(application)
     private val deviceIsLowMemoryOrTvBox: Boolean = detectDeviceLowMemoryOrTvBox(application)
 
@@ -146,6 +149,70 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         else -> true
     }
 
+    private fun triggerLiveFailover(entry: MediaEntry, noticePrefix: String): Boolean {
+        if (entry.kind != MediaKind.LIVE) return false
+        val candidates = state.value.entries + state.value.searchResults
+        val backup = liveFailoverSession.nextBackupForFailure(entry, candidates) ?: return false
+        val backupLabel = repository.displayEntry(backup).name
+        errorText = null
+        updateState { it.copy(error = null) }
+        setNoticeText { "$noticePrefix — alternando para: $backupLabel" }
+        play(backup, isAutomaticFailover = true)
+        return true
+    }
+
+    private fun startLiveHealthWatchdog(entry: MediaEntry) {
+        liveWatchdogJob?.cancel()
+        if (entry.kind != MediaKind.LIVE) return
+        val generation = playGeneration
+        liveWatchdogJob = viewModelScope.launch {
+            var stalledSinceMs = -1L
+            var lastPositionMs = Long.MIN_VALUE
+            var lastMoveMs = -1L
+            while (isActive && generation == playGeneration && state.value.playingEntry?.id == entry.id) {
+                delay(1_500L)
+                val player = controller ?: continue
+                if (!player.playWhenReady) {
+                    stalledSinceMs = -1L
+                    lastMoveMs = -1L
+                    continue
+                }
+                val now = android.os.SystemClock.elapsedRealtime()
+                val pbState = player.playbackState
+                val pos = player.currentPosition
+                val isUnhealthy = when {
+                    pbState == Player.STATE_BUFFERING -> true
+                    pbState == Player.STATE_READY && player.isPlaying -> {
+                        if (pos != lastPositionMs) {
+                            lastPositionMs = pos
+                            lastMoveMs = now
+                            stalledSinceMs = -1L
+                            false
+                        } else {
+                            if (lastMoveMs < 0L) lastMoveMs = now
+                            now - lastMoveMs >= 8_000L
+                        }
+                    }
+                    pbState == Player.STATE_ENDED || pbState == Player.STATE_IDLE -> true
+                    else -> false
+                }
+                if (!isUnhealthy) {
+                    stalledSinceMs = -1L
+                } else {
+                    if (stalledSinceMs < 0L) stalledSinceMs = now
+                    val thresholdMs = if (pbState == Player.STATE_READY) 0L else 8_000L
+                    if (now - stalledSinceMs >= thresholdMs) {
+                        if (triggerLiveFailover(entry, "Canal lento ou instável")) {
+                            return@launch
+                        }
+                        // No backup left for this channel; stop polling to avoid churn.
+                        return@launch
+                    }
+                }
+            }
+        }
+    }
+
     private val listener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
             val entry = state.value.playingEntry
@@ -156,14 +223,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
             if (entry != null && entry.kind == MediaKind.LIVE && isLiveFailoverEligible(error)) {
-                val candidates = state.value.entries + state.value.searchResults
-                val backup = liveFailoverSession.nextBackupForFailure(entry, candidates)
-                if (backup != null) {
-                    val backupLabel = repository.displayEntry(backup).name
-                    errorText = null
-                    updateState { it.copy(error = null) }
-                    setNoticeText { "Sinal instável — alternando para canal reserva: $backupLabel" }
-                    play(backup, isAutomaticFailover = true)
+                if (triggerLiveFailover(entry, "Sinal instável")) {
                     return
                 }
             }
@@ -547,6 +607,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     updateState { if (it.movieEntry?.id == action.entry.id) it.copy(movieEntry = movie, isBusy = false) else it }
                 }
             }
+            is AppAction.ResolvePoster -> resolvePosterInBackground(action.entry)
             AppAction.CloseMovie -> { detailJob?.cancel(); updateState { it.copy(movieEntry = null, isBusy = false) } }
             is AppAction.OpenSeries -> {
                 detailJob?.cancel()
@@ -1064,6 +1125,38 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 notice = if (request.preserveNotice) it.notice else null,
             )
         }
+        startLiveHealthWatchdog(request.entry)
+    }
+
+    private fun resolvePosterInBackground(entry: MediaEntry) {
+        if (entry.kind != MediaKind.MOVIE && entry.kind != MediaKind.SERIES) return
+        val key = "${entry.sourceId}:${entry.id}"
+        if (!resolvedPosterKeys.add(key)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                posterSemaphore.acquire()
+                try {
+                    val source = availableSources().firstOrNull { it.id == entry.sourceId } ?: return@launch
+                    if (source.kind != SourceKind.XTREAM) return@launch
+                    val resolved = when (entry.kind) {
+                        MediaKind.MOVIE -> repository.providers.loadMovieInfo(source, entry)
+                        MediaKind.SERIES -> repository.providers.loadSeriesInfo(source, entry)
+                        else -> entry
+                    }
+                    if (resolved.logo.isNotBlank() && resolved.logo != entry.logo) {
+                        withContext(Dispatchers.Main) {
+                            propagateResolvedLogo(resolved)
+                        }
+                    }
+                } finally {
+                    posterSemaphore.release()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep placeholder silently if metadata endpoint is unreachable.
+            }
+        }
     }
 
     private fun retirePendingSource(sourceId: String) {
@@ -1073,6 +1166,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun stop() {
+        liveWatchdogJob?.cancel()
+        liveWatchdogJob = null
         liveFailoverSession.reset()
         playJob?.cancel(); ++playGeneration; pending = null; resolvingSourceId = null
         controller?.stop(); controller?.clearMediaItems()

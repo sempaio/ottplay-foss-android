@@ -79,6 +79,7 @@ sealed interface AppAction {
     data class OpenEpg(val entry: MediaEntry) : AppAction
     data class PlayProgramme(val entry: MediaEntry, val programme: Programme) : AppAction
     data class OpenMovie(val entry: MediaEntry) : AppAction
+    data class ResolvePoster(val entry: MediaEntry) : AppAction
     data object CloseMovie : AppAction
     data class OpenSeries(val entry: MediaEntry) : AppAction
     data object CloseEpg : AppAction

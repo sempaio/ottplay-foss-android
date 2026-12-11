@@ -1059,7 +1059,11 @@ private fun EveryCineHome(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(section.entries, key = { it.sourceId + ":" + it.id }, contentType = { "poster" }) { entry ->
-                        EveryCinePoster(entry, onClick = { openContent(entry, onAction) })
+                        EveryCinePoster(
+                            entry,
+                            onClick = { openContent(entry, onAction) },
+                            onRequestPoster = { onAction(AppAction.ResolvePoster(it)) },
+                        )
                     }
                 }
             }
@@ -1156,12 +1160,19 @@ internal fun EveryCineArtwork(
     imagePadding: PaddingValues = PaddingValues(0.dp),
     targetWidthPx: Int = 0,
     targetHeightPx: Int = 0,
+    onLoadFailed: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val primaryUrl = remember(rawUrl) { ArtworkUrls.normalizeUrl(rawUrl) }
     var activeUrl by remember(primaryUrl) { mutableStateOf(primaryUrl) }
     var triedHttpsFallback by remember(primaryUrl) { mutableStateOf(false) }
     var failed by remember(primaryUrl) { mutableStateOf(primaryUrl.isBlank()) }
+
+    LaunchedEffect(primaryUrl, onLoadFailed) {
+        if (primaryUrl.isBlank()) {
+            onLoadFailed?.invoke()
+        }
+    }
 
     val fallbackBrush = remember(title, kind) {
         if (kind == MediaKind.LIVE) null
@@ -1245,6 +1256,7 @@ internal fun EveryCineArtwork(
                         activeUrl = upgrade
                     } else {
                         failed = true
+                        onLoadFailed?.invoke()
                     }
                 },
             )
@@ -1368,6 +1380,7 @@ private fun EveryCinePoster(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     fillWidth: Boolean = false,
+    onRequestPoster: ((MediaEntry) -> Unit)? = null,
 ) {
     val sizeModifier = if (fillWidth) modifier.fillMaxWidth() else modifier.width(162.dp)
     Surface(
@@ -1393,6 +1406,9 @@ private fun EveryCinePoster(
                     modifier = Modifier.fillMaxSize(),
                     targetWidthPx = 280,
                     targetHeightPx = 420,
+                    onLoadFailed = if (onRequestPoster != null && (entry.kind == MediaKind.MOVIE || entry.kind == MediaKind.SERIES)) {
+                        { onRequestPoster(entry) }
+                    } else null,
                 )
                 if (entry.kind == MediaKind.SERIES) Text(
                     "SERIES", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
@@ -2393,7 +2409,12 @@ private fun EveryCineMediaShowcase(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 gridItems(visible, key = { it.sourceId + ":" + it.id }, contentType = { "poster" }) { entry ->
-                    EveryCinePoster(entry, onClick = { openContent(entry, onAction) }, fillWidth = true)
+                    EveryCinePoster(
+                        entry,
+                        onClick = { openContent(entry, onAction) },
+                        fillWidth = true,
+                        onRequestPoster = { onAction(AppAction.ResolvePoster(it)) },
+                    )
                 }
                 if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(

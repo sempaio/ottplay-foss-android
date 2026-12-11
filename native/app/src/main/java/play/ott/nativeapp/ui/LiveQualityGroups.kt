@@ -84,8 +84,11 @@ internal fun liveQualityCards(
     for (items in groups.values) {
         val distinctQualities = items.mapNotNull { qualityName(it.name) }.toSet()
         if (items.size > 1 && distinctQualities.size > 1) {
-            val sorted = items.sortedWith(compareByDescending<MediaEntry> { rank(qualityName(it.name)) })
-            output += LiveQualityCard(items.first(), describe(items.first().name).base, sorted)
+            val sorted = items.sortedWith(
+                compareByDescending<MediaEntry> { if (StableStreamBadge.isStableDirectChannel(it)) 1 else 0 }
+                    .thenByDescending { rank(qualityName(it.name)) }
+            )
+            output += LiveQualityCard(sorted.first(), describe(sorted.first().name).base, sorted)
         } else {
             output += items.map { LiveQualityCard(it, it.name, listOf(it)) }
         }
