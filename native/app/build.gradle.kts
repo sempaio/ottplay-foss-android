@@ -85,6 +85,11 @@ android {
         // Visual prototype installs separately from QA 9.1 and previous M81 test builds.
         create("everyCineQa") {
             initWith(getByName("release"))
+            // `release` is declared later in this block, so initWith copied defaults: set R8 explicitly.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("boolean", "CUSTOMER_MODE", "true")
             buildConfigField("boolean", "ALLOW_INSECURE_HTTP", "true")

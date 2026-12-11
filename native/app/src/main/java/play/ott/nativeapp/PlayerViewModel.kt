@@ -565,7 +565,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val cleanUrl = action.url.trim()
                 if (cleanUrl.startsWith("http://", ignoreCase = true) || cleanUrl.startsWith("https://", ignoreCase = true)) {
                     play(
-                        entry = MediaEntry(
+                        requestedEntry = MediaEntry(
                             id = action.id,
                             sourceId = "__direct_url__",
                             name = action.title,
@@ -741,7 +741,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     setErrorText { "Arquivo offline não encontrado. Baixe novamente." }
                 } else {
                     play(
-                        entry = action.item.toOfflineMediaEntry(),
+                        requestedEntry = action.item.toOfflineMediaEntry(),
                         resolved = PlaybackStream(url = "file://${localFile.absolutePath}"),
                     )
                 }
@@ -1102,12 +1102,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun play(entry: MediaEntry, resolved: PlaybackStream? = null, isAutomaticFailover: Boolean = false) {
-        if (entry.playbackUnsupportedReason != null) {
+    private fun play(requestedEntry: MediaEntry, resolved: PlaybackStream? = null, isAutomaticFailover: Boolean = false) {
+        if (requestedEntry.playbackUnsupportedReason != null) {
             setErrorText { message(R.string.message_unsupported_playback) }
             return
         }
-        if (entry.kind == MediaKind.SERIES) { dispatch(AppAction.OpenSeries(entry)); return }
+        if (requestedEntry.kind == MediaKind.SERIES) { dispatch(AppAction.OpenSeries(requestedEntry)); return }
+        val entry = if (
+            resolved == null &&
+            !isAutomaticFailover &&
+            requestedEntry.kind == MediaKind.LIVE &&
+            !play.ott.nativeapp.ui.StableStreamBadge.isStableDirectChannel(requestedEntry)
+        ) {
+            val currentPlaying = state.value.playingEntry
+            val targetKey = play.ott.nativeapp.playback.LiveBackupChannelSelector.normalizeChannelKey(requestedEntry.name)
+            val isManualVariantSwitchOnSameChannel = currentPlaying != null &&
+                currentPlaying.kind == MediaKind.LIVE &&
+                targetKey.isNotBlank() &&
+                play.ott.nativeapp.playback.LiveBackupChannelSelector.normalizeChannelKey(currentPlaying.name) == targetKey
+            if (isManualVariantSwitchOnSameChannel) {
+                requestedEntry
+            } else {
+                val candidates = state.value.entries + state.value.searchResults
+                play.ott.nativeapp.playback.LiveBackupChannelSelector
+                    .qualityVariants(requestedEntry, candidates)
+                    .firstOrNull { play.ott.nativeapp.ui.StableStreamBadge.isStableDirectChannel(it) }
+                    ?: requestedEntry
+            }
+        } else {
+            requestedEntry
+        }
         if (!isAutomaticFailover) {
             liveFailoverSession.onManualPlay(entry)
         }
