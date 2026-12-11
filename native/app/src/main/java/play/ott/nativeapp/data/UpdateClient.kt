@@ -26,13 +26,15 @@ internal data class AppUpdate(val version: Long, val name: String, val packageNa
 /** Only the read-only M81 update contract is used. Preview updates are never forced. */
 internal class UpdateClient(private val context: Context) {
     // Force HTTP/1.1 for update downloads to avoid HTTP/2 flow-control stalls over relay tunnels.
-    private val client = OkHttpClient.Builder()
-        .protocols(listOf(Protocol.HTTP_1_1))
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
 
     suspend fun latest(): AppUpdate? = withContext(Dispatchers.IO) {
         val url = (StarlinkConfig.XTREAM_BASE_URL + "/app/update/latest").toHttpUrl().newBuilder()

@@ -26,25 +26,40 @@ import play.ott.nativeapp.ui.AppUiState
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
-    private val updates = play.ott.nativeapp.data.UpdateClient(application)
-    private val announcements = play.ott.nativeapp.data.AnnouncementClient()
+    private val updates by lazy { play.ott.nativeapp.data.UpdateClient(application) }
+    private val announcements by lazy { play.ott.nativeapp.data.AnnouncementClient() }
     private var latestUpdate: play.ott.nativeapp.data.AppUpdate? = null
     private var updateJob: Job? = null
     private var lastUpdateCheckElapsedMs = 0L
     private val repository = (application as OttplayApplication).repository
     private suspend fun availableSources() = StarlinkConfig.visibleSources(repository.sources())
     private fun message(id: Int, vararg args: Any) = AppLanguages.localizedContext(getApplication()).getString(id, *args)
+    private fun currentLocaleSignature(): String =
+        AppLanguages.currentTag() + "|" + androidx.core.os.ConfigurationCompat.getLocales(
+            getApplication<Application>().resources.configuration
+        ).toLanguageTags()
+    private var appliedLocaleSignature = currentLocaleSignature()
     private var loadingResource = R.string.message_loading_library
     private var errorText: (() -> String)? = null
     private var noticeText: (() -> String)? = null
     private val mutableState = MutableStateFlow(AppUiState(isBusy = true, loadingMessage = message(loadingResource)))
     val state: StateFlow<AppUiState> = mutableState.asStateFlow()
+    private fun localizeEntriesFast(list: List<MediaEntry>): List<MediaEntry> {
+        for (entry in list) {
+            if (entry.nameMessage != null || entry.groupMessage != null ||
+                (entry.kind == MediaKind.MOVIE && entry.id.endsWith(":pattern"))
+            ) {
+                return list.map(repository::displayEntry)
+            }
+        }
+        return list
+    }
     private fun updateState(forceLocalization: Boolean = false, transform: (AppUiState) -> AppUiState) {
         mutableState.update { old ->
             val next = transform(old)
             next.copy(sources = if (forceLocalization || next.sources !== old.sources) next.sources.map(repository::displaySource) else old.sources,
-                entries = if (forceLocalization || next.entries !== old.entries) next.entries.map(repository::displayEntry) else old.entries,
-                episodes = if (forceLocalization || next.episodes !== old.episodes) next.episodes.map(repository::displayEntry) else old.episodes,
+                entries = if (forceLocalization || next.entries !== old.entries) localizeEntriesFast(next.entries) else old.entries,
+                episodes = if (forceLocalization || next.episodes !== old.episodes) localizeEntriesFast(next.episodes) else old.episodes,
                 playingEntry = if (forceLocalization || next.playingEntry !== old.playingEntry) next.playingEntry?.let(repository::displayEntry) else old.playingEntry,
                 epgEntry = if (forceLocalization || next.epgEntry !== old.epgEntry) next.epgEntry?.let(repository::displayEntry) else old.epgEntry,
                 seriesEntry = if (forceLocalization || next.seriesEntry !== old.seriesEntry) next.seriesEntry?.let(repository::displayEntry) else old.seriesEntry)
@@ -53,6 +68,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     /** Activity recreation can retain this VM. Refresh labels without networking or touching playback. */
     fun onLocaleChanged() {
+        val signature = currentLocaleSignature()
+        if (signature == appliedLocaleSignature) return
+        appliedLocaleSignature = signature
         updateState(forceLocalization = true) { it.copy(loadingMessage = message(loadingResource),
             error = errorText?.invoke(), notice = noticeText?.invoke()) }
         viewModelScope.launch {
@@ -101,7 +119,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var loadGeneration = 0L
     private var pending: PendingPlay? = null
     private data class PendingPlay(val entry: MediaEntry, val stream: PlaybackStream, val positionMs: Long, val preserveNotice: Boolean = false)
-    private val telemetryClient = play.ott.nativeapp.data.PlaybackTelemetryClient()
+    private val telemetryClient by lazy { play.ott.nativeapp.data.PlaybackTelemetryClient() }
     private val liveFailoverSession = play.ott.nativeapp.playback.LiveFailoverSession()
     private val downloadManager = play.ott.nativeapp.download.OfflineDownloadManager.getInstance(application)
     private val deviceIsLowMemoryOrTvBox: Boolean = detectDeviceLowMemoryOrTvBox(application)
@@ -156,8 +174,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
     init {
-        checkUpdate(false)
-        loadAnnouncement()
+        lastUpdateCheckElapsedMs = android.os.SystemClock.elapsedRealtime()
+        viewModelScope.launch {
+            delay(1_800L)
+            checkUpdate(false)
+            loadAnnouncement()
+        }
         viewModelScope.launch {
             downloadManager.downloads.collect { items ->
                 updateState { it.copy(downloads = items) }
@@ -670,6 +692,32 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private suspend fun buildVisitedXtreamEntries(protectedKeys: Set<String> = emptySet()): List<MediaEntry> {
+        val light = state.value.lightModeActive
+        trimVisitedGroups(
+            visited = visitedGroups,
+            protectedKeys = protectedKeys,
+            maxGroups = play.ott.nativeapp.data.LightModePolicy.maxVisitedGroups(light),
+            maxEntries = play.ott.nativeapp.data.LightModePolicy.maxVisitedEntries(light),
+        )
+        val snapshot = visitedGroups.values.toList()
+        return withContext(Dispatchers.Default) {
+            // The same stream may be listed under two provider categories.
+            // Never emit duplicate Compose card keys or delete the original stream IDs.
+            val totalHint = snapshot.sumOf { it.size }
+            val result = ArrayList<MediaEntry>(totalHint)
+            val seen = HashSet<Pair<String, String>>(totalHint * 2)
+            for (groupList in snapshot) {
+                for (entry in groupList) {
+                    if (seen.add(entry.sourceId to entry.id)) {
+                        result.add(entry)
+                    }
+                }
+            }
+            result
+        }
+    }
+
     private fun visitedXtreamEntries(protectedKeys: Set<String> = emptySet()): List<MediaEntry> {
         val light = state.value.lightModeActive
         trimVisitedGroups(
@@ -693,13 +741,23 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         val id = state.value.selectedSourceId
         val generation = loadGeneration
-        val localImmediate = state.value.entries.filter {
-            it.name.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true)
-        }
-        updateState { it.copy(searchQuery = query, searchResults = localImmediate, searchBusy = true) }
+        val entriesSnapshot = state.value.entries
         searchJob = viewModelScope.launch {
             try {
-                delay(220)
+                // Coalesce rapid keystrokes before scanning loaded entries off the main thread.
+                delay(80)
+                ensureActive()
+                if (sequence != searchSequence || generation != loadGeneration) return@launch
+                val localImmediate = withContext(Dispatchers.Default) {
+                    entriesSnapshot.filter {
+                        it.name.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true)
+                    }
+                }
+                ensureActive()
+                if (sequence != searchSequence || generation != loadGeneration) return@launch
+                updateState { it.copy(searchQuery = query, searchResults = localImmediate, searchBusy = true) }
+
+                delay(160)
                 ensureActive()
                 if (sequence != searchSequence || generation != loadGeneration) return@launch
                 val source = availableSources().firstOrNull { it.id == id }
@@ -715,7 +773,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 } else emptyList()
                 ensureActive()
                 if (sequence != searchSequence || generation != loadGeneration) return@launch
-                val merged = (remote + localImmediate).distinctBy { it.sourceId to it.id }
+                val merged = withContext(Dispatchers.Default) {
+                    if (remote.isEmpty()) localImmediate
+                    else (remote + localImmediate).distinctBy { it.sourceId to it.id }
+                }
+                ensureActive()
+                if (sequence != searchSequence || generation != loadGeneration) return@launch
                 updateState { it.copy(searchQuery = query, searchResults = merged, searchBusy = false) }
             } catch (e: CancellationException) {
                 throw e
@@ -741,9 +804,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 val existing = visitedGroups.remove(key)
                 if (existing != null) visitedGroups[key] = existing
             }
-            val currentEntries = visitedXtreamEntries(requestedKeys)
-            if (state.value.entries.size != currentEntries.size) {
-                updateState { it.copy(entries = currentEntries) }
+            val expectedCount = visitedGroups.values.sumOf { it.size }
+            if (state.value.entries.size != expectedCount) {
+                viewModelScope.launch {
+                    val currentEntries = buildVisitedXtreamEntries(requestedKeys)
+                    if (state.value.selectedSourceId == id && state.value.entries.size != currentEntries.size) {
+                        updateState { it.copy(entries = currentEntries) }
+                    }
+                }
             }
             return
         }
@@ -756,6 +824,15 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             val pendingWrites = ArrayList<Pair<play.ott.nativeapp.core.XtreamGroup, Catalog>>()
             var firstFailure: Exception? = null
             var shown = false
+            var dirtyVisited = false
+            suspend fun flushVisitedEntries() {
+                if (!dirtyVisited) return
+                val mergedEntries = buildVisitedXtreamEntries(requestedKeys)
+                ensureActive()
+                if (sequence != groupSequence || generation != loadGeneration || state.value.selectedSourceId != id) return
+                updateState { it.copy(entries = mergedEntries) }
+                dirtyVisited = false
+            }
             try {
                 val source = availableSources().firstOrNull { it.id == id } ?: return@launch
                 // Read only the original category IDs behind the visible chip.
@@ -768,29 +845,36 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                         val existing = visitedGroups.remove(key)
                         if (existing != null) visitedGroups[key] = existing
                         shown = true
-                        updateState { it.copy(entries = visitedXtreamEntries(requestedKeys)) }
+                        dirtyVisited = true
                         continue
                     }
                     val cached = try { repository.cachedXtreamCategory(source, group) }
                         catch (e: CancellationException) { throw e }
                         catch (_: Exception) { null }
                     if (cached != null) {
-                        val normalizedEntries = cached.value.entries.map { entry ->
-                            val normalizedLogo = ArtworkUrls.normalizeUrl(entry.logo)
-                            if (normalizedLogo == entry.logo) entry else entry.copy(logo = normalizedLogo)
+                        val (normalizedEntries, ttlMs) = withContext(Dispatchers.Default) {
+                            val normalized = cached.value.entries.map { entry ->
+                                val normalizedLogo = ArtworkUrls.normalizeUrl(entry.logo)
+                                if (normalizedLogo == entry.logo) entry else entry.copy(logo = normalizedLogo)
+                            }
+                            val hasLegacyTsLive = group.kind == MediaKind.LIVE &&
+                                cached.value.entries.any { it.url.endsWith(".ts", ignoreCase = true) }
+                            val hasLegacyArtwork = ArtworkUrls.shouldRefreshCategoryArtwork(
+                                cached.value.entries.map { it.logo },
+                            )
+                            val ttl = if (hasLegacyTsLive || hasLegacyArtwork) 60_000L else 30 * 60_000L
+                            normalized to ttl
                         }
+                        ensureActive()
+                        if (sequence != groupSequence || generation != loadGeneration || state.value.selectedSourceId != id) return@launch
                         visitedGroups.remove(key)
                         visitedGroups[key] = normalizedEntries
                         shown = true
-                        updateState { it.copy(entries = visitedXtreamEntries(requestedKeys)) }
-                        val hasLegacyTsLive = group.kind == MediaKind.LIVE &&
-                            cached.value.entries.any { it.url.endsWith(".ts", ignoreCase = true) }
-                        val hasLegacyArtwork = ArtworkUrls.shouldRefreshCategoryArtwork(
-                            cached.value.entries.map { it.logo },
-                        )
-                        val ttlMs = if (hasLegacyTsLive || hasLegacyArtwork) 60_000L else 30 * 60_000L
+                        dirtyVisited = true
                         if (cached.ageMillis < ttlMs) continue
                     }
+                    // Publish any accumulated cached categories in one batch before waiting on network I/O.
+                    flushVisitedEntries()
                     val catalog = try { repository.xtreamCategory(source, group) }
                         catch (e: CancellationException) { throw e }
                         catch (e: Exception) {
@@ -802,9 +886,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     visitedGroups.remove(key)
                     visitedGroups[key] = catalog.entries
                     shown = true
-                    updateState { it.copy(entries = visitedXtreamEntries(requestedKeys)) }
+                    dirtyVisited = true
+                    flushVisitedEntries()
                     pendingWrites += group to catalog
                 }
+                flushVisitedEntries()
                 if (!shown) firstFailure?.let { showError(it) }
                 // Finish loading before saving encrypted cached blocks.
                 updateState { it.copy(isBusy = false) }

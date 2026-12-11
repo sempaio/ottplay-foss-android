@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.size.Precision
 import play.ott.nativeapp.core.MediaEntry
 import play.ott.nativeapp.core.MediaKind
 import play.ott.nativeapp.sports.SportCategory
@@ -73,6 +74,25 @@ private val sportsCyan = Color(0xFF33D4FF)
 private val sportsAccentPink = Color(0xFFFF4D8D)
 private val sportsWhite = Color(0xFFF7F7F8)
 private val sportsMuted = Color(0xFFA6B0C3)
+
+private val sportsBgBrush = Brush.verticalGradient(listOf(sportsBgTop, sportsBgMid, sportsBgBottom))
+private val stadiumScrimBrush = Brush.verticalGradient(
+    colors = listOf(
+        Color(0xA6070C17),
+        Color(0x45070C17),
+        Color(0xEE070C17),
+    ),
+)
+private val stadiumLiveBorderBrush = Brush.linearGradient(listOf(sportsAccentPink, sportsCyan))
+private val sportsChannelLogoGlow = Brush.radialGradient(
+    colors = listOf(Color(0xFFEDF4FF), Color(0xFF9EB3CE)),
+)
+private val stadiumCardShape = RoundedCornerShape(24.dp)
+private val sportsChannelCardShape = RoundedCornerShape(14.dp)
+private val sportsChannelLogoShape = RoundedCornerShape(10.dp)
+private val saoPauloZone: ZoneId = ZoneId.of("America/Sao_Paulo")
+private val sportsTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val sportsDateTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM HH:mm")
 
 @Composable
 internal fun EveryCineSportsScreen(
@@ -128,12 +148,10 @@ internal fun EveryCineSportsScreen(
     }
     val liveCount = remember(filteredEvents) { filteredEvents.count { it.isLive } }
 
-    val bgBrush = Brush.verticalGradient(listOf(sportsBgTop, sportsBgMid, sportsBgBottom))
-
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(bgBrush)
+            .background(sportsBgBrush)
             .testTag("everycine-sports-screen"),
     ) {
         LazyColumn(
@@ -322,7 +340,7 @@ internal fun EveryCineSportsScreen(
                         contentPadding = PaddingValues(horizontal = 18.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        items(orderedEvents, key = { it.id }) { event ->
+                        items(orderedEvents, key = { it.id }, contentType = { "match_card" }) { event ->
                             StadiumMatchCard(
                                 event = event,
                                 onWatch = {
@@ -409,7 +427,7 @@ internal fun EveryCineSportsScreen(
                     }
                 }
             } else {
-                items(uiState.sportsChannels, key = { it.id }) { channel ->
+                items(uiState.sportsChannels, key = { it.id }, contentType = { "channel_row" }) { channel ->
                     SportsChannelRow(
                         channel = channel,
                         onClick = { onPlayChannel(channel) },
@@ -452,30 +470,54 @@ private fun StadiumMatchCard(
     onDetails: () -> Unit,
 ) {
     val context = LocalContext.current
-    val homeColor = parseHexColorOrDefault(event.homeColorHex, sportsCyan)
-    val awayColor = parseHexColorOrDefault(event.awayColorHex, sportsAccentPink)
-    val cardGradient = Brush.horizontalGradient(
-        listOf(
-            homeColor.copy(alpha = 0.42f),
-            Color(0xFF0A1222),
-            awayColor.copy(alpha = 0.42f),
-        ),
-    )
-    val borderBrush = if (event.isLive) {
-        Brush.linearGradient(listOf(sportsAccentPink, sportsCyan))
-    } else {
-        Brush.linearGradient(listOf(homeColor.copy(alpha = 0.65f), awayColor.copy(alpha = 0.65f)))
+    val homeColor = remember(event.homeColorHex) { parseHexColorOrDefault(event.homeColorHex, sportsCyan) }
+    val awayColor = remember(event.awayColorHex) { parseHexColorOrDefault(event.awayColorHex, sportsAccentPink) }
+    val cardGradient = remember(homeColor, awayColor) {
+        Brush.horizontalGradient(
+            listOf(
+                homeColor.copy(alpha = 0.42f),
+                Color(0xFF0A1222),
+                awayColor.copy(alpha = 0.42f),
+            ),
+        )
+    }
+    val borderBrush = remember(event.isLive, homeColor, awayColor) {
+        if (event.isLive) stadiumLiveBorderBrush
+        else Brush.linearGradient(listOf(homeColor.copy(alpha = 0.65f), awayColor.copy(alpha = 0.65f)))
     }
     val hasPlayerPhotos = !event.homePlayerImageUrl.isNullOrBlank() || !event.awayPlayerImageUrl.isNullOrBlank()
+    val fanartRequest = remember(context, event.venueFanartUrl) {
+        event.venueFanartUrl?.takeIf { it.isNotBlank() }?.let {
+            ImageRequest.Builder(context).data(it).size(384, 240).precision(Precision.INEXACT).crossfade(false).build()
+        }
+    }
+    val homeVisualUrl = event.homePlayerImageUrl?.takeIf { it.isNotBlank() } ?: event.homeLogo?.takeIf { it.isNotBlank() }
+    val homeVisualIsPlayer = !event.homePlayerImageUrl.isNullOrBlank()
+    val homeVisualRequest = remember(context, homeVisualUrl, homeVisualIsPlayer) {
+        homeVisualUrl?.let {
+            val w = if (homeVisualIsPlayer) 220 else 192
+            val h = if (homeVisualIsPlayer) 260 else 192
+            ImageRequest.Builder(context).data(it).size(w, h).precision(Precision.INEXACT).crossfade(false).build()
+        }
+    }
+    val awayVisualUrl = event.awayPlayerImageUrl?.takeIf { it.isNotBlank() } ?: event.awayLogo?.takeIf { it.isNotBlank() }
+    val awayVisualIsPlayer = !event.awayPlayerImageUrl.isNullOrBlank()
+    val awayVisualRequest = remember(context, awayVisualUrl, awayVisualIsPlayer) {
+        awayVisualUrl?.let {
+            val w = if (awayVisualIsPlayer) 220 else 192
+            val h = if (awayVisualIsPlayer) 260 else 192
+            ImageRequest.Builder(context).data(it).size(w, h).precision(Precision.INEXACT).crossfade(false).build()
+        }
+    }
 
     Surface(
         modifier = Modifier
             .width(332.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .border(1.3.dp, borderBrush, RoundedCornerShape(24.dp))
+            .clip(stadiumCardShape)
+            .border(1.3.dp, borderBrush, stadiumCardShape)
             .clickable(onClick = onWatch),
         color = Color(0xFF091120),
-        shape = RoundedCornerShape(24.dp),
+        shape = stadiumCardShape,
     ) {
         Box(
             modifier = Modifier
@@ -483,9 +525,9 @@ private fun StadiumMatchCard(
                 .heightIn(min = 216.dp)
                 .background(cardGradient),
         ) {
-            if (!event.venueFanartUrl.isNullOrBlank()) {
+            if (fanartRequest != null) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context).data(event.venueFanartUrl).crossfade(true).build(),
+                    model = fanartRequest,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -494,67 +536,63 @@ private fun StadiumMatchCard(
                 )
             }
 
-            if (!event.homePlayerImageUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(event.homePlayerImageUrl).crossfade(true).build(),
-                    contentDescription = event.homePlayerName,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier
-                        .width(126.dp)
-                        .height(148.dp)
-                        .align(Alignment.BottomStart)
-                        .alpha(0.92f),
-                )
-            } else if (!event.homeLogo.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(event.homeLogo).crossfade(true).build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(136.dp)
-                        .align(Alignment.CenterStart)
-                        .alpha(0.15f),
-                )
+            if (homeVisualRequest != null) {
+                if (homeVisualIsPlayer) {
+                    AsyncImage(
+                        model = homeVisualRequest,
+                        contentDescription = event.homePlayerName,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier
+                            .width(126.dp)
+                            .height(148.dp)
+                            .align(Alignment.BottomStart)
+                            .alpha(0.92f),
+                    )
+                } else {
+                    AsyncImage(
+                        model = homeVisualRequest,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(136.dp)
+                            .align(Alignment.CenterStart)
+                            .alpha(0.15f),
+                    )
+                }
             }
 
-            if (!event.awayPlayerImageUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(event.awayPlayerImageUrl).crossfade(true).build(),
-                    contentDescription = event.awayPlayerName,
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier
-                        .width(126.dp)
-                        .height(148.dp)
-                        .align(Alignment.BottomEnd)
-                        .alpha(0.92f),
-                )
-            } else if (!event.awayLogo.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(event.awayLogo).crossfade(true).build(),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(136.dp)
-                        .align(Alignment.CenterEnd)
-                        .alpha(0.15f),
-                )
+            if (awayVisualRequest != null) {
+                if (awayVisualIsPlayer) {
+                    AsyncImage(
+                        model = awayVisualRequest,
+                        contentDescription = event.awayPlayerName,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier
+                            .width(126.dp)
+                            .height(148.dp)
+                            .align(Alignment.BottomEnd)
+                            .alpha(0.92f),
+                    )
+                } else {
+                    AsyncImage(
+                        model = awayVisualRequest,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(136.dp)
+                            .align(Alignment.CenterEnd)
+                            .alpha(0.15f),
+                    )
+                }
             }
 
             // Scrim para manter placar, nomes e rodapé legíveis sobre as fotos dos atletas
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xA6070C17),
-                                Color(0x45070C17),
-                                Color(0xEE070C17),
-                            ),
-                        ),
-                    ),
+                    .background(stadiumScrimBrush),
             )
 
             Column(
@@ -755,6 +793,11 @@ private fun TeamBadgeColumn(
     val context = LocalContext.current
     val badgeSize = if (compact) 42.dp else 56.dp
     val logoSize = if (compact) 28.dp else 40.dp
+    val logoRequest = remember(context, logoUrl) {
+        logoUrl?.takeIf { it.isNotBlank() }?.let {
+            ImageRequest.Builder(context).data(it).size(128, 128).precision(Precision.INEXACT).crossfade(false).build()
+        }
+    }
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -767,9 +810,9 @@ private fun TeamBadgeColumn(
                 .border(2.dp, accent.copy(alpha = 0.85f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (!logoUrl.isNullOrBlank()) {
+            if (logoRequest != null) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context).data(logoUrl).crossfade(true).build(),
+                    model = logoRequest,
                     contentDescription = name,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
@@ -813,14 +856,19 @@ private fun SportsChannelRow(
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
+    val logoRequest = remember(context, channel.logo) {
+        channel.logo.takeIf { it.isNotBlank() }?.let {
+            ImageRequest.Builder(context).data(it).size(128, 128).precision(Precision.INEXACT).crossfade(false).build()
+        }
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 18.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(sportsChannelCardShape)
             .clickable(onClick = onClick),
         color = sportsCardBg,
-        shape = RoundedCornerShape(14.dp),
+        shape = sportsChannelCardShape,
         border = BorderStroke(1.dp, Color(0xFF232E45)),
     ) {
         Row(
@@ -832,17 +880,13 @@ private fun SportsChannelRow(
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(Color(0xFFEDF4FF), Color(0xFF9EB3CE)),
-                        ),
-                    ),
+                    .clip(sportsChannelLogoShape)
+                    .background(sportsChannelLogoGlow),
                 contentAlignment = Alignment.Center,
             ) {
-                if (channel.logo.isNotBlank()) {
+                if (logoRequest != null) {
                     AsyncImage(
-                        model = ImageRequest.Builder(context).data(channel.logo).crossfade(true).build(),
+                        model = logoRequest,
                         contentDescription = channel.name,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -891,15 +935,14 @@ internal fun translateSportsStatus(raw: String): String {
 internal fun formatDayAndTimeBr(iso: String?): String? {
     if (iso.isNullOrBlank()) return null
     return runCatching {
-        val zone = ZoneId.of("America/Sao_Paulo")
-        val dt = Instant.parse(iso).atZone(zone)
-        val today = LocalDate.now(zone)
-        val time = DateTimeFormatter.ofPattern("HH:mm").format(dt)
+        val dt = Instant.parse(iso).atZone(saoPauloZone)
+        val today = LocalDate.now(saoPauloZone)
+        val time = sportsTimeFormatter.format(dt)
         when (dt.toLocalDate()) {
             today -> "Hoje $time"
             today.plusDays(1) -> "Amanhã $time"
             today.minusDays(1) -> "Ontem $time"
-            else -> DateTimeFormatter.ofPattern("dd/MM HH:mm").format(dt)
+            else -> sportsDateTimeFormatter.format(dt)
         }
     }.getOrNull()
 }

@@ -73,6 +73,9 @@ open class MainActivity : AppCompatActivity() {
             OttNativeApp(
                 state = state,
                 onAction = { action ->
+                    if (requiresPlaybackController(action)) {
+                        ensureControllerConnected()
+                    }
                     if (BuildConfig.CUSTOMER_MODE && action in setOf(AppAction.ImportPlaylist, AppAction.ImportSettings, AppAction.ExportSettings)) {
                         model.dispatch(action)
                     } else when (action) {
@@ -88,6 +91,30 @@ open class MainActivity : AppCompatActivity() {
                 inPictureInPicture = pip
             )
         }
+        // Only bind PlaybackService eagerly if a background media session is already running;
+        // otherwise defer ExoPlayer/MediaSession initialization until the user actually starts playback.
+        if (PlaybackService.isSessionActive) {
+            ensureControllerConnected()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (PlaybackService.isSessionActive) {
+            ensureControllerConnected()
+        }
+    }
+
+    private fun requiresPlaybackController(action: AppAction): Boolean = when (action) {
+        is AppAction.Play -> action.entry.kind != play.ott.nativeapp.core.MediaKind.SERIES
+        is AppAction.PlayDirectUrl,
+        is AppAction.PlayOffline,
+        is AppAction.PlayProgramme -> true
+        else -> false
+    }
+
+    private fun ensureControllerConnected() {
+        if (isDestroyed || controller != null || future != null) return
         connectController()
     }
 

@@ -53,6 +53,9 @@ class SportsViewModel @JvmOverloads constructor(
     private var visualEnrichJob: Job? = null
     private var catalogFilterJob: Job? = null
     private var lastCatalogSignature: Triple<Int, String?, String?>? = null
+    private var cachedMatchedEventsRef: List<SportsEvent>? = null
+    private var cachedMatchedChannelsRef: List<MediaEntry>? = null
+    private var cachedMatchedById: Map<String, List<MediaEntry>> = emptyMap()
 
     private suspend fun ensurePrefsLoaded() {
         if (prefsLoaded) return
@@ -216,6 +219,7 @@ class SportsViewModel @JvmOverloads constructor(
             }
 
             var pendingPublish = 0
+            var publishedBatches = 0
             for (item in queue.values) {
                 val resolved = visualResolver.resolveTeamVisual(
                     teamName = item.teamName,
@@ -226,8 +230,10 @@ class SportsViewModel @JvmOverloads constructor(
                 if (resolved != null) {
                     resolvedVisuals[item.key] = resolved
                     pendingPublish++
-                    if (pendingPublish >= 2) {
+                    val threshold = if (publishedBatches == 0) 4 else 8
+                    if (pendingPublish >= threshold) {
                         pendingPublish = 0
+                        publishedBatches++
                         publishStateOnDefault()
                     }
                 }
@@ -254,7 +260,15 @@ class SportsViewModel @JvmOverloads constructor(
             val eventsSnapshot = rawEvents
             val channelsSnapshot = latestSportsChannels
             val enriched = withContext(Dispatchers.Default) {
-                val matchedById = SportsMatcher.matchChannelsByEventId(eventsSnapshot, channelsSnapshot)
+                val matchedById = if (cachedMatchedEventsRef === eventsSnapshot && cachedMatchedChannelsRef === channelsSnapshot) {
+                    cachedMatchedById
+                } else {
+                    SportsMatcher.matchChannelsByEventId(eventsSnapshot, channelsSnapshot).also {
+                        cachedMatchedEventsRef = eventsSnapshot
+                        cachedMatchedChannelsRef = channelsSnapshot
+                        cachedMatchedById = it
+                    }
+                }
                 eventsSnapshot.map { event ->
                     val homeAsset = resolvedVisuals[visualResolver.teamCacheKey(event.homeTeam, event.homeFullName)]
                     val awayAsset = if (event.awayTeam.isNotBlank()) {

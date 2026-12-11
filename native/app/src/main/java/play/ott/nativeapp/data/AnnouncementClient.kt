@@ -14,8 +14,10 @@ import java.util.concurrent.TimeUnit
 internal data class WelcomeAnnouncement(val id: Long, val title: String, val message: String)
 
 internal class AnnouncementClient {
-    private val http = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+    private val http by lazy {
+        OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
+    }
 
     suspend fun active(): WelcomeAnnouncement? = withContext(Dispatchers.IO) {
         val endpoint = (StarlinkConfig.XTREAM_BASE_URL + "/app/announcements/active").toHttpUrl()

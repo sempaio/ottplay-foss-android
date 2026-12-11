@@ -17,6 +17,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
+private val containerExtRegex = Regex("[a-z0-9]{1,10}")
+
 /** HTTP, URL codec and native model adapter for the common Xtream session. */
 internal class XtreamProvider(private val http: ProviderHttp) {
     suspend fun load(config: SourceConfig): Catalog = translateFailure {
@@ -79,12 +81,13 @@ internal class XtreamProvider(private val http: ProviderHttp) {
             ?: throw ProviderException("Xtream streams response has an unexpected format")
         if (rows.size > 100000) throw ProviderException("Xtream category exceeds the safety limit")
         val routes = addresses(config)
+        val origins = headerOrigins(config.headers, config.url)
         val entries = rows.objects().mapNotNull { row ->
             val providerId = row.string(if (group.kind == MediaKind.SERIES) "series_id" else "stream_id")
             if (providerId.isBlank() || !providerId.all(Char::isDigit)) return@mapNotNull null
             val name = row.string("name").ifBlank { "Conteudo $providerId" }
             val extension = row.string("container_extension").lowercase().takeIf {
-                it.matches(Regex("[a-z0-9]{1,10}"))
+                containerExtRegex.matches(it)
             } ?: if (group.kind == MediaKind.MOVIE) "mp4" else "ts"
             val pathKind = when (group.kind) {
                 MediaKind.LIVE -> "live"
@@ -101,7 +104,7 @@ internal class XtreamProvider(private val http: ProviderHttp) {
                 ),
                 epgId = row.string("epg_channel_id"),
                 providerId = providerId, headers = config.headers,
-                headerOrigins = headerOrigins(config.headers, config.url),
+                headerOrigins = origins,
             )
         }
         val filtered = if (group.kind == MediaKind.LIVE) entries else withoutSharedArtwork(entries)
@@ -125,6 +128,7 @@ internal class XtreamProvider(private val http: ProviderHttp) {
         val root = parseProviderJson(getWithTimeoutRecovery(url, config.headers).text()) as? JsonObject
             ?: return@translateFailure emptyList()
         val routes = addresses(config)
+        val origins = headerOrigins(config.headers, config.url)
         val categoriesObj = root["categories"] as? JsonObject
 
         fun parseBucket(key: String, kind: MediaKind, pathKind: String): List<MediaEntry> {
@@ -137,7 +141,7 @@ internal class XtreamProvider(private val http: ProviderHttp) {
                 if (providerId.isBlank() || !providerId.all(Char::isDigit)) return@mapNotNull null
                 val name = row.string("name").ifBlank { "Conteudo $providerId" }
                 val extension = row.string("container_extension").lowercase().takeIf {
-                    it.matches(Regex("[a-z0-9]{1,10}"))
+                    containerExtRegex.matches(it)
                 } ?: if (kind == MediaKind.MOVIE) "mp4" else "ts"
                 val streamUrl = if (kind == MediaKind.SERIES) "" else routes.stream(pathKind, providerId, extension)
                 val catId = row.string("category_id")
@@ -161,7 +165,7 @@ internal class XtreamProvider(private val http: ProviderHttp) {
                     epgId = row.string("epg_channel_id"),
                     providerId = providerId,
                     headers = config.headers,
-                    headerOrigins = headerOrigins(config.headers, config.url),
+                    headerOrigins = origins,
                 )
             }
         }

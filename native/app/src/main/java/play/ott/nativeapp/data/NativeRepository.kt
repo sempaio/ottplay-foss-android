@@ -87,7 +87,7 @@ class NativeRepository(
         val ids = vault.read().map { it.id }.toSet()
         refreshRecentState(ids)
     } }
-    val providers = ProviderRepository(transportPolicy = transportPolicy)
+    val providers by lazy { ProviderRepository(transportPolicy = transportPolicy) }
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
 
     suspend fun sources(): List<SourceConfig> = withContext(Dispatchers.IO) { sourceMutex.withLock { vault.read() } }
@@ -142,7 +142,7 @@ class NativeRepository(
         get() = "android.resource://" + context.packageName + "/raw/" + context.resources.getResourceEntryName(R.raw.demo)
 
     private fun isBundledDemoEntry(entry: MediaEntry, sourceId: String): Boolean {
-        if (entry.sourceId != sourceId || entry.id != "$sourceId:pattern" || entry.kind != MediaKind.MOVIE) return false
+        if (entry.kind != MediaKind.MOVIE || entry.sourceId != sourceId || !entry.id.endsWith(":pattern") || entry.id != "$sourceId:pattern") return false
         val uri = entry.url.toUri()
         if (uri.scheme != "android.resource" || uri.authority != context.packageName || uri.query != null || uri.fragment != null) return false
         val path = uri.pathSegments

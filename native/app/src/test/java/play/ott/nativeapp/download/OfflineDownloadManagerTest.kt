@@ -49,7 +49,19 @@ class OfflineDownloadManagerTest {
             assertTrue(File(done.localPath).exists())
             assertTrue(done.toOfflineMediaEntry().url.startsWith("file://"))
 
-            // Reloading manager from disk preserves completed download
+            // Reloading manager asynchronously (eagerLoad = false) preserves completed download
+            // without rewriting an unchanged index file on startup
+            val indexFile = File(tempDir, "downloads_index_v1.json")
+            val indexMtimeBefore = indexFile.lastModified()
+            val asyncReloaded = OfflineDownloadManager(tempDir, eagerLoad = false)
+            val asyncDeadline = System.currentTimeMillis() + 3_000L
+            while (System.currentTimeMillis() < asyncDeadline && asyncReloaded.findCompleted("vod-123") == null) {
+                Thread.sleep(25)
+            }
+            assertNotNull(asyncReloaded.findCompleted("vod-123"))
+            assertEquals(indexMtimeBefore, indexFile.lastModified())
+
+            // Reloading manager synchronously from disk preserves completed download
             val reloaded = OfflineDownloadManager(tempDir)
             assertNotNull(reloaded.findCompleted("vod-123"))
 

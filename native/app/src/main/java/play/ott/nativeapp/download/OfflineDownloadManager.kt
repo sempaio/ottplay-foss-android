@@ -72,8 +72,10 @@ data class OfflineDownloadItem(
  */
 class OfflineDownloadManager(
     private val storageDir: File,
-    private val httpClient: OkHttpClient = defaultHttpClient(),
+    httpClient: OkHttpClient? = null,
+    eagerLoad: Boolean = true,
 ) {
+    private val httpClient: OkHttpClient by lazy { httpClient ?: defaultHttpClient() }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = false }
     private val indexFile = File(storageDir, "downloads_index_v1.json")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -83,8 +85,15 @@ class OfflineDownloadManager(
     val downloads: StateFlow<List<OfflineDownloadItem>> = _downloads.asStateFlow()
 
     init {
-        storageDir.mkdirs()
-        loadPersistedIndex()
+        if (eagerLoad) {
+            storageDir.mkdirs()
+            loadPersistedIndex()
+        } else {
+            scope.launch {
+                storageDir.mkdirs()
+                loadPersistedIndex()
+            }
+        }
     }
 
     private fun loadPersistedIndex() {
@@ -111,7 +120,9 @@ class OfflineDownloadManager(
         }.sortedByDescending { it.createdAtMs }
 
         _downloads.value = sanitized
-        persistIndex(sanitized)
+        if (sanitized != loaded) {
+            persistIndex(sanitized)
+        }
     }
 
     private fun persistIndex(items: List<OfflineDownloadItem>) {
@@ -327,7 +338,8 @@ class OfflineDownloadManager(
         fun getInstance(context: Context): OfflineDownloadManager {
             return instance ?: synchronized(this) {
                 instance ?: OfflineDownloadManager(
-                    File(context.applicationContext.filesDir, "offline_downloads")
+                    storageDir = File(context.applicationContext.filesDir, "offline_downloads"),
+                    eagerLoad = false,
                 ).also { instance = it }
             }
         }

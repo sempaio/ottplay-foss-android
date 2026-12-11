@@ -84,12 +84,14 @@ android {
         }
         // Visual prototype installs separately from QA 9.1 and previous M81 test builds.
         create("everyCineQa") {
-            initWith(getByName("debug"))
+            initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             buildConfigField("boolean", "CUSTOMER_MODE", "true")
+            buildConfigField("boolean", "ALLOW_INSECURE_HTTP", "true")
+            manifestPlaceholders["allowCleartextTraffic"] = "true"
             applicationIdSuffix = ".everycineqa"
             versionNameSuffix = "-everycine-visual-qa"
-            matchingFallbacks += "debug"
+            matchingFallbacks += "release"
             resValue("string", "app_name", "STARLINK Visual Teste")
         }
         // Isolated Cast v3 UX QA preview APK (never overwrites official br.starlink.iptv 0.3.22).

@@ -186,6 +186,7 @@ class PlaybackService : MediaSessionService() {
             ))
         }
         mediaSession = builder.build()
+        isSessionActive = true
     }
 
     /**
@@ -299,6 +300,7 @@ class PlaybackService : MediaSessionService() {
         httpClient?.connectionPool?.evictAll()
         httpClient?.dispatcher?.executorService?.shutdown()
         httpClient = null
+        isSessionActive = false
         super.onDestroy()
     }
 
@@ -353,9 +355,11 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private companion object {
+    internal companion object {
         // Never reuse an ID in this process; randomize the starting point across process restarts.
-        val notificationIds = AtomicInteger(Random.nextInt(100_000, Int.MAX_VALUE))
+        private val notificationIds = AtomicInteger(Random.nextInt(100_000, Int.MAX_VALUE))
+        @Volatile
+        internal var isSessionActive: Boolean = false
     }
 }
 

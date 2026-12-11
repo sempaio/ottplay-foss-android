@@ -42,13 +42,15 @@ internal class PlaybackTelemetryClient(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val sessionDeviceId: String = UUID.randomUUID().toString(),
 ) {
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(4, TimeUnit.SECONDS)
-        .readTimeout(4, TimeUnit.SECONDS)
-        .writeTimeout(4, TimeUnit.SECONDS)
-        .followRedirects(false)
-        .followSslRedirects(false)
-        .build()
+    private val http by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(4, TimeUnit.SECONDS)
+            .writeTimeout(4, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
 
     private val recentSentAt = ConcurrentHashMap<String, Long>()
 

@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.session.MediaController
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -270,11 +272,13 @@ internal fun EveryCineVisualApp(
         }
     }
 
-    val liveChannelsForZap = remember(state.entries) { state.entries.filter { it.kind == MediaKind.LIVE } }
     Box(Modifier.fillMaxSize().background(cinemaBlack).testTag("everycine-visual-shell")) {
         if ((fullscreen || inPictureInPicture) && state.playingEntry != null) {
             val playing = state.playingEntry
             val isLive = playing.kind == MediaKind.LIVE
+            val liveChannelsForZap = remember(state.entries, isLive) {
+                if (isLive) state.entries.filter { it.kind == MediaKind.LIVE } else emptyList()
+            }
             val currentLiveIndex = if (isLive) {
                 liveChannelsForZap.indexOfFirst { it.id == playing.id }
             } else -1
@@ -416,14 +420,18 @@ internal fun EveryCineVisualApp(
                         },
                         onSearchToggle = {
                             searchOpened = !searchOpened
-                            if (!searchOpened) search = ""
+                            if (!searchOpened) {
+                                search = ""
+                                onAction(AppAction.SearchCatalog(""))
+                            }
                         },
                         onSearchChange = { search = it },
                         onOpenCast = { showCastDialog = true },
                         onRefreshCatalog = { onAction(AppAction.Refresh) },
                         onOpenSettings = { showSettings = true },
                     )
-                    if (searchOpened && search.isNotBlank()) {
+                    val showingSearch = searchOpened && search.isNotBlank()
+                    if (showingSearch) {
                         EveryCineGlobalSearchResults(
                             search = search,
                             state = state,
@@ -437,7 +445,7 @@ internal fun EveryCineVisualApp(
                                     else -> onAction(AppAction.Play(entry))
                                 }
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
                         )
                     } else {
                         HorizontalPager(
@@ -453,7 +461,7 @@ internal fun EveryCineVisualApp(
                                         state = state,
                                         recent = recent,
                                         onAction = onAction,
-                                        search = search,
+                                        search = "",
                                         isActivePage = page == EveryCinePage.HOME,
                                         onBrowse = ::browse,
                                         onOpenProfile = { pageName = EveryCinePage.PROFILE.name },
@@ -462,7 +470,7 @@ internal fun EveryCineVisualApp(
                                         state = state,
                                         recent = recent,
                                         onAction = onAction,
-                                        search = search,
+                                        search = "",
                                         selectedCategory = selectedLiveCategory,
                                         isActivePage = page == EveryCinePage.LIVE,
                                         onSelectCategory = { browse(MediaKind.LIVE, it) },
@@ -472,7 +480,7 @@ internal fun EveryCineVisualApp(
                                         state = state,
                                         recent = recent,
                                         onAction = onAction,
-                                        search = search,
+                                        search = "",
                                         selectedCategory = selectedMoviesCategory,
                                         showcaseDepth = moviesShowcaseDepth,
                                         isActivePage = page == EveryCinePage.MOVIES,
@@ -485,7 +493,7 @@ internal fun EveryCineVisualApp(
                                         state = state,
                                         recent = recent,
                                         onAction = onAction,
-                                        search = search,
+                                        search = "",
                                         selectedCategory = selectedSeriesCategory,
                                         showcaseDepth = seriesShowcaseDepth,
                                         isActivePage = page == EveryCinePage.SERIES,
@@ -984,9 +992,6 @@ private fun EveryCineHome(
     }
     val banners = computedHome.first
     val sections = computedHome.second
-    val homeCategories = remember(state.xtreamGroups, state.entries) {
-        everyCineHomeCategoryShortcuts(state.xtreamGroups, state.entries)
-    }
     // On cold start with remote Xtream categories, seed Home with the top-ranked movie categories
     // so Home shows popular/recent banners and poster rails rather than A–Z groups.
     LaunchedEffect(isActivePage, state.selectedSourceId, state.xtreamGroups) {
@@ -1018,6 +1023,7 @@ private fun EveryCineHome(
                 emptyHeadline = "Seus filmes e séries em um só lugar",
                 loading = state.isBusy && banners.isEmpty(),
                 loadingLabel = "Carregando catálogo...",
+                autoScrollEnabled = isActivePage,
                 onClick = { selected ->
                     if (selected != null) openContent(selected, onAction)
                     else onBrowse(MediaKind.MOVIE, "")
@@ -1025,7 +1031,7 @@ private fun EveryCineHome(
             )
         }
         if (state.isBusy) item(key = "loading-bar") { LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF33D4FF)) }
-        items(sections.size, key = { "rail-$it-" + sections[it].title }) { sectionIndex ->
+        items(sections.size, key = { "rail-$it-" + sections[it].title }, contentType = { "rail" }) { sectionIndex ->
             val section = sections[sectionIndex]
             Column(Modifier.fillMaxWidth().testTag("everycine-section-" + section.title)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp),
@@ -1052,7 +1058,7 @@ private fun EveryCineHome(
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(section.entries, key = { it.sourceId + ":" + it.id }) { entry ->
+                    items(section.entries, key = { it.sourceId + ":" + it.id }, contentType = { "poster" }) { entry ->
                         EveryCinePoster(entry, onClick = { openContent(entry, onAction) })
                     }
                 }
@@ -1065,14 +1071,78 @@ private fun EveryCineHome(
     }
 }
 
-private val posterFallbackPalettes = listOf(
-    listOf(Color(0xFF14283D), Color(0xFF0A111C)),
-    listOf(Color(0xFF2B1B38), Color(0xFF0E0B16)),
-    listOf(Color(0xFF193236), Color(0xFF0B1417)),
-    listOf(Color(0xFF332024), Color(0xFF120C0E)),
-    listOf(Color(0xFF1D2942), Color(0xFF0B101B)),
-    listOf(Color(0xFF2A2618), Color(0xFF100E0A)),
+private val posterFallbackBrushes = listOf(
+    Brush.linearGradient(listOf(Color(0xFF14283D), Color(0xFF0A111C))),
+    Brush.linearGradient(listOf(Color(0xFF2B1B38), Color(0xFF0E0B16))),
+    Brush.linearGradient(listOf(Color(0xFF193236), Color(0xFF0B1417))),
+    Brush.linearGradient(listOf(Color(0xFF332024), Color(0xFF120C0E))),
+    Brush.linearGradient(listOf(Color(0xFF1D2942), Color(0xFF0B101B))),
+    Brush.linearGradient(listOf(Color(0xFF2A2618), Color(0xFF100E0A))),
 )
+
+private val bannerPlaceholderGlow = Brush.radialGradient(
+    listOf(cinemaAccent.copy(alpha = 0.14f), Color.Transparent),
+)
+
+private val bannerLiveGradient = Brush.verticalGradient(
+    0f to Color(0xFF1A2438),
+    0.55f to Color(0xFF23304A),
+    1f to cinemaBlack,
+)
+
+private val bannerLiveRadialGlow = Brush.radialGradient(
+    colors = listOf(
+        Color(0xFF8A9BB8).copy(alpha = 0.62f),
+        Color(0xFF475875).copy(alpha = 0.30f),
+        Color.Transparent,
+    ),
+    radius = 520f,
+)
+
+private val bannerScrimLive = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = .08f),
+    .48f to Color.Black.copy(alpha = .03f),
+    .78f to cinemaBlack.copy(alpha = .72f),
+    1f to cinemaBlack,
+)
+
+private val bannerScrimVod = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = .15f),
+    .48f to Color.Black.copy(alpha = .03f),
+    .78f to cinemaBlack.copy(alpha = .55f),
+    1f to cinemaBlack,
+)
+
+private val posterCardShape = RoundedCornerShape(16.dp)
+private val searchThumbShape = RoundedCornerShape(8.dp)
+private val searchBadgeShape = RoundedCornerShape(12.dp)
+
+internal fun extractArtworkInitials(title: String, kind: MediaKind): String {
+    var first = '\u0000'
+    var second = '\u0000'
+    var inWord = false
+    for (i in 0 until title.length) {
+        val c = title[i]
+        if (c.isWhitespace()) {
+            inWord = false
+        } else if (!inWord) {
+            inWord = true
+            if (first == '\u0000') {
+                first = c.uppercaseChar()
+            } else {
+                second = c.uppercaseChar()
+                break
+            }
+        }
+    }
+    return when {
+        first != '\u0000' && second != '\u0000' -> charArrayOf(first, second).concatToString()
+        first != '\u0000' -> first.toString()
+        kind == MediaKind.LIVE -> "TV"
+        kind == MediaKind.SERIES -> "SR"
+        else -> "FL"
+    }
+}
 
 @Composable
 internal fun EveryCineArtwork(
@@ -1084,50 +1154,46 @@ internal fun EveryCineArtwork(
     isBanner: Boolean = false,
     compactPlaceholder: Boolean = false,
     imagePadding: PaddingValues = PaddingValues(0.dp),
+    targetWidthPx: Int = 0,
+    targetHeightPx: Int = 0,
 ) {
+    val context = LocalContext.current
     val primaryUrl = remember(rawUrl) { ArtworkUrls.normalizeUrl(rawUrl) }
     var activeUrl by remember(primaryUrl) { mutableStateOf(primaryUrl) }
     var triedHttpsFallback by remember(primaryUrl) { mutableStateOf(false) }
-    var loaded by remember(primaryUrl) { mutableStateOf(false) }
     var failed by remember(primaryUrl) { mutableStateOf(primaryUrl.isBlank()) }
 
-    val palette = remember(title) {
-        val index = Math.floorMod(title.hashCode(), posterFallbackPalettes.size)
-        posterFallbackPalettes[index]
+    val fallbackBrush = remember(title, kind) {
+        if (kind == MediaKind.LIVE) null
+        else posterFallbackBrushes[Math.floorMod(title.hashCode(), posterFallbackBrushes.size)]
     }
 
-    val boxBackgroundModifier = when {
-        kind == MediaKind.LIVE -> Modifier
-        else -> Modifier.background(Brush.linearGradient(palette))
+    val boxBackgroundModifier = if (fallbackBrush != null) {
+        Modifier.background(fallbackBrush)
+    } else {
+        Modifier
+    }
+
+    val imageRequest = remember(context, activeUrl, targetWidthPx, targetHeightPx) {
+        if (activeUrl.isBlank()) null
+        else ImageRequest.Builder(context)
+            .data(activeUrl)
+            .crossfade(false)
+            .precision(Precision.INEXACT)
+            .apply {
+                if (targetWidthPx > 0 && targetHeightPx > 0) {
+                    size(targetWidthPx, targetHeightPx)
+                }
+            }
+            .build()
     }
 
     Box(modifier.then(boxBackgroundModifier), contentAlignment = Alignment.Center) {
-        if (!loaded) {
+        if (failed || activeUrl.isBlank()) {
             if (isBanner) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.radialGradient(
-                                listOf(cinemaAccent.copy(alpha = 0.14f), Color.Transparent),
-                            ),
-                        ),
-                )
+                Box(Modifier.fillMaxSize().background(bannerPlaceholderGlow))
             } else {
-                val initials = remember(title, kind) {
-                    title.split(" ")
-                        .filter { it.isNotBlank() }
-                        .take(2)
-                        .map { it.first().uppercaseChar() }
-                        .joinToString("")
-                        .ifBlank {
-                            when (kind) {
-                                MediaKind.LIVE -> "TV"
-                                MediaKind.SERIES -> "SR"
-                                else -> "FL"
-                            }
-                        }
-                }
+                val initials = remember(title, kind) { extractArtworkInitials(title, kind) }
                 if (compactPlaceholder) {
                     Text(
                         initials,
@@ -1145,11 +1211,11 @@ internal fun EveryCineArtwork(
                     ) {
                         Text(
                             initials,
-                            color = cinemaAccent.copy(alpha = if (failed) 0.85f else 0.45f),
+                            color = cinemaAccent.copy(alpha = 0.85f),
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Black,
                         )
-                        if (failed && title.isNotBlank()) {
+                        if (title.isNotBlank()) {
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 title,
@@ -1166,23 +1232,18 @@ internal fun EveryCineArtwork(
                 }
             }
         }
-        if (activeUrl.isNotBlank()) {
+        if (imageRequest != null) {
             AsyncImage(
-                model = activeUrl,
+                model = imageRequest,
                 contentDescription = if (isBanner) null else title,
                 contentScale = contentScale,
                 modifier = Modifier.fillMaxSize().padding(imagePadding),
-                onSuccess = {
-                    loaded = true
-                    failed = false
-                },
                 onError = {
                     val upgrade = if (!triedHttpsFallback) ArtworkUrls.httpsUpgradeCandidate(activeUrl) else null
                     if (upgrade != null && upgrade != activeUrl) {
                         triedHttpsFallback = true
                         activeUrl = upgrade
                     } else {
-                        loaded = false
                         failed = true
                     }
                 },
@@ -1199,12 +1260,13 @@ internal fun EveryCineFeatureBanner(
     emptyHeadline: String = "Seus filmes e séries em um só lugar",
     loading: Boolean = false,
     loadingLabel: String = "Carregando catálogo...",
+    autoScrollEnabled: Boolean = true,
 ) {
     val screenHeight = LocalConfiguration.current.screenHeightDp
     val heroHeight = if (screenHeight < 420) 190.dp else 420.dp
     val pager = rememberPagerState(pageCount = { maxOf(1, entries.size) })
-    LaunchedEffect(entries.size) {
-        if (entries.size > 1) {
+    LaunchedEffect(entries.size, autoScrollEnabled) {
+        if (autoScrollEnabled && entries.size > 1) {
             while (true) {
                 delay(10_000L)
                 if (!pager.isScrollInProgress) {
@@ -1224,32 +1286,13 @@ internal fun EveryCineFeatureBanner(
             val entry = entries.getOrNull(index)
             val isLiveBanner = entry?.kind == MediaKind.LIVE
             val bannerBgModifier = if (isLiveBanner) {
-                Modifier.background(
-                    Brush.verticalGradient(
-                        0f to Color(0xFF1A2438),
-                        0.55f to Color(0xFF23304A),
-                        1f to cinemaBlack,
-                    ),
-                )
+                Modifier.background(bannerLiveGradient)
             } else {
                 Modifier.background(cinemaPanel)
             }
             Box(Modifier.fillMaxSize().then(bannerBgModifier).clickable { onClick(entry) }) {
                 if (isLiveBanner) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0xFF8A9BB8).copy(alpha = 0.62f),
-                                        Color(0xFF475875).copy(alpha = 0.30f),
-                                        Color.Transparent,
-                                    ),
-                                    radius = 520f,
-                                ),
-                            ),
-                    )
+                    Box(Modifier.fillMaxSize().background(bannerLiveRadialGlow))
                 }
                 EveryCineArtwork(
                     rawUrl = entry?.logo.orEmpty(),
@@ -1262,13 +1305,10 @@ internal fun EveryCineFeatureBanner(
                         Modifier.fillMaxSize()
                     },
                     isBanner = true,
+                    targetWidthPx = 720,
+                    targetHeightPx = 540,
                 )
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = if (isLiveBanner) .08f else .15f),
-                    .48f to Color.Black.copy(alpha = .03f),
-                    .78f to cinemaBlack.copy(alpha = if (isLiveBanner) .72f else .55f),
-                    1f to cinemaBlack,
-                )))
+                Box(Modifier.fillMaxSize().background(if (isLiveBanner) bannerScrimLive else bannerScrimVod))
                 if (loading && entry == null) {
                     Column(
                         modifier = Modifier.align(Alignment.Center),
@@ -1332,9 +1372,9 @@ private fun EveryCinePoster(
     val sizeModifier = if (fillWidth) modifier.fillMaxWidth() else modifier.width(162.dp)
     Surface(
         color = Color(0xFF12192A),
-        shape = RoundedCornerShape(16.dp),
+        shape = posterCardShape,
         modifier = sizeModifier
-            .border(1.dp, Color(0xFF232E45), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF232E45), posterCardShape)
             .clickable(onClick = onClick)
             .testTag("everycine-poster-" + entry.id),
     ) {
@@ -1351,6 +1391,8 @@ private fun EveryCinePoster(
                     kind = entry.kind,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                    targetWidthPx = 280,
+                    targetHeightPx = 420,
                 )
                 if (entry.kind == MediaKind.SERIES) Text(
                     "SERIES", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
@@ -1390,6 +1432,13 @@ private fun EveryCineCategoryChip(label: String, selected: Boolean, onClick: () 
     }
 }
 
+private data class SearchResultBuckets(
+    val all: List<MediaEntry> = emptyList(),
+    val live: List<MediaEntry> = emptyList(),
+    val movies: List<MediaEntry> = emptyList(),
+    val series: List<MediaEntry> = emptyList(),
+)
+
 @Composable
 private fun EveryCineGlobalSearchResults(
     search: String,
@@ -1406,29 +1455,49 @@ private fun EveryCineGlobalSearchResults(
         onAction(AppAction.SearchCatalog(query))
     }
 
-    val allMatches = remember(state.searchResults, state.searchQuery, state.entries, query) {
-        val local = state.entries.filter {
-            it.name.contains(query, ignoreCase = true) || it.group.contains(query, ignoreCase = true)
+    val buckets by produceState(
+        initialValue = SearchResultBuckets(),
+        state.searchResults, state.searchQuery, query,
+    ) {
+        if (query.length < 2) {
+            value = SearchResultBuckets()
+            return@produceState
         }
-        val remote = if (state.searchQuery.equals(query, ignoreCase = true)) state.searchResults else emptyList()
-        (remote + local).distinctBy { it.sourceId to it.id }
+        val matchesActiveQuery = state.searchQuery.equals(query, ignoreCase = true)
+        if (!matchesActiveQuery) return@produceState
+        val sourceList = state.searchResults
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val live = ArrayList<MediaEntry>()
+            val movies = ArrayList<MediaEntry>()
+            val series = ArrayList<MediaEntry>()
+            for (item in sourceList) {
+                when (item.kind) {
+                    MediaKind.LIVE -> live.add(item)
+                    MediaKind.MOVIE -> movies.add(item)
+                    MediaKind.SERIES -> series.add(item)
+                    else -> Unit
+                }
+            }
+            SearchResultBuckets(all = sourceList, live = live, movies = movies, series = series)
+        }
     }
-    val liveMatches = remember(allMatches) { allMatches.filter { it.kind == MediaKind.LIVE } }
-    val movieMatches = remember(allMatches) { allMatches.filter { it.kind == MediaKind.MOVIE } }
-    val seriesMatches = remember(allMatches) { allMatches.filter { it.kind == MediaKind.SERIES } }
 
     var selectedFilter by rememberSaveable { mutableStateOf("Todos") }
     LaunchedEffect(query) { selectedFilter = "Todos" }
 
     val displayedMatches = when (selectedFilter) {
-        "Canais" -> liveMatches
-        "Filmes" -> movieMatches
-        "Séries" -> seriesMatches
-        else -> allMatches
+        "Canais" -> buckets.live
+        "Filmes" -> buckets.movies
+        "Séries" -> buckets.series
+        else -> buckets.all
     }
+    val playingId = state.playingEntry?.id
+    val favoriteIds = state.favoriteIds
 
     Column(modifier.fillMaxSize().background(cinemaBlack)) {
-        if (state.searchBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (state.searchBusy && displayedMatches.isEmpty()) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
         // Quick filter pills
         LazyRow(
             Modifier
@@ -1436,23 +1505,23 @@ private fun EveryCineGlobalSearchResults(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item {
-                EveryCineCategoryChip("Todos (${allMatches.size})", selectedFilter == "Todos") {
+            item(key = "all", contentType = "chip") {
+                EveryCineCategoryChip("Todos (${buckets.all.size})", selectedFilter == "Todos") {
                     selectedFilter = "Todos"
                 }
             }
-            if (liveMatches.isNotEmpty()) item {
-                EveryCineCategoryChip("Canais (${liveMatches.size})", selectedFilter == "Canais") {
+            if (buckets.live.isNotEmpty()) item(key = "live", contentType = "chip") {
+                EveryCineCategoryChip("Canais (${buckets.live.size})", selectedFilter == "Canais") {
                     selectedFilter = "Canais"
                 }
             }
-            if (movieMatches.isNotEmpty()) item {
-                EveryCineCategoryChip("Filmes (${movieMatches.size})", selectedFilter == "Filmes") {
+            if (buckets.movies.isNotEmpty()) item(key = "movies", contentType = "chip") {
+                EveryCineCategoryChip("Filmes (${buckets.movies.size})", selectedFilter == "Filmes") {
                     selectedFilter = "Filmes"
                 }
             }
-            if (seriesMatches.isNotEmpty()) item {
-                EveryCineCategoryChip("Séries (${seriesMatches.size})", selectedFilter == "Séries") {
+            if (buckets.series.isNotEmpty()) item(key = "series", contentType = "chip") {
+                EveryCineCategoryChip("Séries (${buckets.series.size})", selectedFilter == "Séries") {
                     selectedFilter = "Séries"
                 }
             }
@@ -1463,7 +1532,8 @@ private fun EveryCineGlobalSearchResults(
                 Text(
                     when {
                         query.length < 2 -> "Digite pelo menos 2 letras para buscar em todo o catálogo."
-                        state.searchBusy -> "Buscando \"$search\" em canais, filmes e séries..."
+                        state.searchBusy || !state.searchQuery.equals(query, ignoreCase = true) ->
+                            "Buscando \"$search\" em canais, filmes e séries..."
                         else -> "Nenhum resultado para \"$search\" no catálogo."
                     },
                     color = cinemaGrey,
@@ -1474,95 +1544,116 @@ private fun EveryCineGlobalSearchResults(
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp, top = 4.dp),
+                contentPadding = PaddingValues(bottom = 112.dp, top = 4.dp),
             ) {
-                items(displayedMatches, key = { it.sourceId + ":" + it.id }) { item ->
-                    val isPlaying = state.playingEntry?.id == item.id
-                    val isFav = item.id in state.favoriteIds
-
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectEntry(item) }
-                            .background(if (isPlaying) Color(0xFF0C242E) else Color.Transparent)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        // Badge / Poster with URL normalization, HTTPS retry, and initials fallback
-                        EveryCineArtwork(
-                            rawUrl = item.logo,
-                            title = item.name,
-                            kind = item.kind,
-                            contentScale = if (item.kind == MediaKind.LIVE) ContentScale.Fit else ContentScale.Crop,
-                            modifier = Modifier
-                                .size(if (item.kind == MediaKind.LIVE) 50.dp else 45.dp, 50.dp)
-                                .clip(RoundedCornerShape(8.dp)),
-                            compactPlaceholder = true,
-                            imagePadding = PaddingValues(if (item.kind == MediaKind.LIVE) 3.dp else 0.dp),
-                        )
-
-                        // Text details
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                item.name,
-                                color = if (isPlaying) cinemaAccent else cinemaWhite,
-                                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val typeLabel = when (item.kind) {
-                                MediaKind.LIVE -> "Canal Ao Vivo"
-                                MediaKind.MOVIE -> "Filme"
-                                MediaKind.SERIES -> "Série"
-                                else -> "Vídeo"
-                            }
-                            Text(
-                                "$typeLabel • ${item.group.ifBlank { "Catálogo" }}",
-                                color = cinemaGrey,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        // Actions for Live vs VOD
-                        if (item.kind == MediaKind.LIVE) {
-                            Box(
-                                Modifier
-                                    .background(Color(0xFF22222A), RoundedCornerShape(12.dp))
-                                    .clickable { onAction(AppAction.OpenEpg(item)) }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("Guia", color = cinemaWhite, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                            }
-                            Text(
-                                if (isPlaying) "▶" else "▷",
-                                color = cinemaAccent,
-                                fontSize = 20.sp,
-                                modifier = Modifier.clickable {
-                                    if (isPlaying) onFullscreen() else onAction(AppAction.Play(item))
-                                }
-                            )
-                        } else {
-                            Text("Abrir ›", color = cinemaAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        Text(
-                            if (isFav) "♥" else "♡",
-                            color = if (isFav) Color(0xFFEF4444) else cinemaWhite,
-                            fontSize = 20.sp,
-                            modifier = Modifier
-                                .clickable { onAction(AppAction.ToggleFavorite(item)) }
-                                .padding(4.dp)
-                        )
-                    }
-                    HorizontalDivider(color = Color(0xFF1E1E24), thickness = 0.5.dp)
+                items(
+                    items = displayedMatches,
+                    key = { it.sourceId + ":" + it.id },
+                    contentType = { it.kind },
+                ) { item ->
+                    SearchResultRow(
+                        item = item,
+                        isPlaying = playingId == item.id,
+                        isFav = item.id in favoriteIds,
+                        onSelectEntry = onSelectEntry,
+                        onAction = onAction,
+                        onFullscreen = onFullscreen,
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchResultRow(
+    item: MediaEntry,
+    isPlaying: Boolean,
+    isFav: Boolean,
+    onSelectEntry: (MediaEntry) -> Unit,
+    onAction: (AppAction) -> Unit,
+    onFullscreen: () -> Unit,
+) {
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onSelectEntry(item) }
+                .background(if (isPlaying) Color(0xFF0C242E) else Color.Transparent)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            EveryCineArtwork(
+                rawUrl = item.logo,
+                title = item.name,
+                kind = item.kind,
+                contentScale = if (item.kind == MediaKind.LIVE) ContentScale.Fit else ContentScale.Crop,
+                modifier = Modifier
+                    .size(if (item.kind == MediaKind.LIVE) 50.dp else 45.dp, 50.dp)
+                    .clip(searchThumbShape),
+                compactPlaceholder = true,
+                imagePadding = PaddingValues(if (item.kind == MediaKind.LIVE) 3.dp else 0.dp),
+                targetWidthPx = 128,
+                targetHeightPx = 128,
+            )
+
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.name,
+                    color = if (isPlaying) cinemaAccent else cinemaWhite,
+                    fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val typeLabel = when (item.kind) {
+                    MediaKind.LIVE -> "Canal Ao Vivo"
+                    MediaKind.MOVIE -> "Filme"
+                    MediaKind.SERIES -> "Série"
+                    else -> "Vídeo"
+                }
+                Text(
+                    "$typeLabel • ${item.group.ifBlank { "Catálogo" }}",
+                    color = cinemaGrey,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (item.kind == MediaKind.LIVE) {
+                Box(
+                    Modifier
+                        .background(Color(0xFF22222A), searchBadgeShape)
+                        .clickable { onAction(AppAction.OpenEpg(item)) }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Guia", color = cinemaWhite, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+                Text(
+                    if (isPlaying) "▶" else "▷",
+                    color = cinemaAccent,
+                    fontSize = 20.sp,
+                    modifier = Modifier.clickable {
+                        if (isPlaying) onFullscreen() else onAction(AppAction.Play(item))
+                    }
+                )
+            } else {
+                Text("Abrir ›", color = cinemaAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+
+            Text(
+                if (isFav) "♥" else "♡",
+                color = if (isFav) Color(0xFFEF4444) else cinemaWhite,
+                fontSize = 20.sp,
+                modifier = Modifier
+                    .clickable { onAction(AppAction.ToggleFavorite(item)) }
+                    .padding(4.dp)
+            )
+        }
+        HorizontalDivider(color = Color(0xFF1E1E24), thickness = 0.5.dp)
     }
 }
 
@@ -2143,13 +2234,14 @@ private fun EveryCineMediaShowcase(
 
         // Carrega automaticamente o próximo lote (+4) SOMENTE quando o usuário realmente rolar até o fim
         LaunchedEffect(listState, canLoadMore, state.isBusy, showcaseDepth, sections.size) {
+            if (!canLoadMore || state.isBusy || sections.size < 2) return@LaunchedEffect
             androidx.compose.runtime.snapshotFlow {
                 val firstVisible = listState.firstVisibleItemIndex
                 val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
                 val total = listState.layoutInfo.totalItemsCount
-                Triple(firstVisible, lastVisible, total)
-            }.collect { (firstVisible, lastVisible, total) ->
-                if (canLoadMore && !state.isBusy && sections.size >= 2 && firstVisible > 0 && total > 3 && lastVisible >= total - 2) {
+                firstVisible > 0 && total > 3 && lastVisible >= total - 2
+            }.distinctUntilChanged().collect { nearEnd ->
+                if (nearEnd) {
                     delay(350L)
                     onLoadMoreCategories()
                 }
@@ -2172,6 +2264,7 @@ private fun EveryCineMediaShowcase(
                     emptyHeadline = emptyHeadline,
                     loading = state.isBusy && banners.isEmpty(),
                     loadingLabel = loadingLabel,
+                    autoScrollEnabled = isActivePage,
                     onClick = { selected ->
                         if (selected != null) openContent(selected, onAction)
                         else categories.firstOrNull()?.let(onSelectCategory)
@@ -2181,7 +2274,7 @@ private fun EveryCineMediaShowcase(
             if (state.isBusy && banners.isNotEmpty()) item(key = "loading-bar") {
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = Color(0xFF33D4FF))
             }
-            items(sections.size, key = { "rail-${kind.name}-$it-" + sections[it].title }) { sectionIndex ->
+            items(sections.size, key = { "rail-${kind.name}-$it-" + sections[it].title }, contentType = { "rail" }) { sectionIndex ->
                 val section = sections[sectionIndex]
                 val isProfileSection = section.title == "Continuar assistindo" || section.title == "Minha lista"
                 val canOpenAll = isProfileSection ||
@@ -2222,7 +2315,7 @@ private fun EveryCineMediaShowcase(
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(section.entries, key = { it.sourceId + ":" + it.id }) { entry ->
+                        items(section.entries, key = { it.sourceId + ":" + it.id }, contentType = { "poster" }) { entry ->
                             EveryCinePoster(entry, onClick = { openContent(entry, onAction) })
                         }
                     }
@@ -2299,7 +2392,7 @@ private fun EveryCineMediaShowcase(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             ) {
-                gridItems(visible, key = { it.sourceId + ":" + it.id }) { entry ->
+                gridItems(visible, key = { it.sourceId + ":" + it.id }, contentType = { "poster" }) { entry ->
                     EveryCinePoster(entry, onClick = { openContent(entry, onAction) }, fillWidth = true)
                 }
                 if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {

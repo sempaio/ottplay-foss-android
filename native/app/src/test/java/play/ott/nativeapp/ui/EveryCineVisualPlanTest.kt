@@ -198,6 +198,14 @@ class EveryCineVisualPlanTest {
         assertNull(everyCineFeatured(emptyList(), emptyList()))
     }
 
+    @Test fun artworkInitialsHandleWhitespaceSingleWordAndEmptyFallbacks() {
+        assertEquals("EB", extractArtworkInitials("  espn   brasil  hd ", MediaKind.LIVE))
+        assertEquals("G", extractArtworkInitials("Globo", MediaKind.LIVE))
+        assertEquals("TV", extractArtworkInitials("   ", MediaKind.LIVE))
+        assertEquals("SR", extractArtworkInitials("", MediaKind.SERIES))
+        assertEquals("FL", extractArtworkInitials("", MediaKind.MOVIE))
+    }
+
     @Test fun homeSectionsNeverEmitDuplicateTitlesWhenCategoryMatchesBuiltInName() {
         val entries = listOf(
             media("m1", MediaKind.MOVIE, "Filmes"),

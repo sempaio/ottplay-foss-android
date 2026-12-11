@@ -10,8 +10,12 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import play.ott.nativeapp.data.NativeRepository
@@ -52,8 +56,13 @@ open class OttplayApplication : Application(), ImageLoaderFactory {
         scheduleEpgRefresh()
     }
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     protected open fun scheduleEpgRefresh() {
-        EpgRefreshWorker.schedule(this)
+        // Offload WorkManager/Room initialization from Application.onCreate main thread.
+        appScope.launch {
+            runCatching { EpgRefreshWorker.schedule(this@OttplayApplication) }
+        }
     }
 
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
@@ -69,6 +78,7 @@ open class OttplayApplication : Application(), ImageLoaderFactory {
                 .maxSizeBytes(150L * 1024L * 1024L)
                 .build()
         }
+        .allowRgb565(true)
         .respectCacheHeaders(false)
         .crossfade(false)
         .build()

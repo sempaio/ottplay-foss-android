@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import play.ott.nativeapp.core.MediaEntry
 import play.ott.nativeapp.core.MediaKind
 import play.ott.nativeapp.core.Programme
@@ -72,6 +73,47 @@ private val floatingPillSelected = Color(0xFF1A4373)
 private val floatingCyan = Color(0xFF33D4FF)
 private val floatingWhite = Color(0xFFF7F7F8)
 private val floatingGrey = Color(0xFFA6B0C3)
+
+private val topBarTabs = listOf(
+    Triple(EveryCinePage.MOVIES, "Filmes", 0.95f),
+    Triple(EveryCinePage.SERIES, "Séries", 0.90f),
+    Triple(EveryCinePage.LIVE, "TV ao Vivo", 1.25f),
+    Triple(EveryCinePage.SPORTS, "Futebol", 1.00f),
+)
+
+private val bottomBarItems = listOf(
+    Triple(EveryCinePage.HOME, "Início", "⌂"),
+    Triple(EveryCinePage.FAVORITES, "Favoritos", "♥"),
+    Triple(EveryCinePage.DOWNLOADS, "Downloads", "⬇"),
+    Triple(EveryCinePage.PROFILE, "Perfil", "◉"),
+)
+
+private val homeGroupPages = setOf(
+    EveryCinePage.HOME,
+    EveryCinePage.MOVIES,
+    EveryCinePage.SERIES,
+    EveryCinePage.LIVE,
+    EveryCinePage.SPORTS,
+)
+
+private val bottomBarBorderBrush = Brush.horizontalGradient(
+    listOf(
+        floatingCyan.copy(alpha = 0.45f),
+        Color(0xFF7B4DFF).copy(alpha = 0.45f),
+        floatingCyan.copy(alpha = 0.45f),
+    ),
+)
+
+private val liveCardShape16 = RoundedCornerShape(16.dp)
+private val liveCardBaseGradient = Brush.verticalGradient(listOf(Color(0xFF1D283E), Color(0xFF121A2B)))
+private val liveCardRadialGlow = Brush.radialGradient(
+    colors = listOf(
+        Color(0xFF8A9BB8).copy(alpha = 0.56f),
+        Color(0xFF435470).copy(alpha = 0.24f),
+        Color.Transparent,
+    ),
+    radius = 240f,
+)
 
 /**
  * Barra flutuante superior no estilo MaterialTV:
@@ -207,12 +249,6 @@ internal fun EveryCineFloatingTopBar(
                 }
 
                 // Pílula central flutuante: Filmes | Séries | TV ao Vivo | Futebol
-                val tabs = listOf(
-                    Triple(EveryCinePage.MOVIES, "Filmes", 0.95f),
-                    Triple(EveryCinePage.SERIES, "Séries", 0.90f),
-                    Triple(EveryCinePage.LIVE, "TV ao Vivo", 1.25f),
-                    Triple(EveryCinePage.SPORTS, "Futebol", 1.00f),
-                )
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -225,7 +261,7 @@ internal fun EveryCineFloatingTopBar(
                         .testTag("everycine-floating-top-tabs"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    tabs.forEach { (dest, label, weight) ->
+                    topBarTabs.forEach { (dest, label, weight) ->
                         val selected = page == dest
                         Box(
                             modifier = Modifier
@@ -279,13 +315,6 @@ internal fun EveryCineFloatingBottomBar(
     onSelect: (EveryCinePage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val items = listOf(
-        Triple(EveryCinePage.HOME, "Início", "⌂"),
-        Triple(EveryCinePage.FAVORITES, "Favoritos", "♥"),
-        Triple(EveryCinePage.DOWNLOADS, "Downloads", "⬇"),
-        Triple(EveryCinePage.PROFILE, "Perfil", "◉"),
-    )
-
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -302,13 +331,7 @@ internal fun EveryCineFloatingBottomBar(
                 .height(64.dp)
                 .border(
                     width = 1.dp,
-                    brush = Brush.horizontalGradient(
-                        listOf(
-                            floatingCyan.copy(alpha = 0.45f),
-                            Color(0xFF7B4DFF).copy(alpha = 0.45f),
-                            floatingCyan.copy(alpha = 0.45f),
-                        )
-                    ),
+                    brush = bottomBarBorderBrush,
                     shape = CircleShape,
                 )
                 .testTag("everycine-bottom-navigation"),
@@ -319,15 +342,9 @@ internal fun EveryCineFloatingBottomBar(
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                items.forEach { (destination, label, symbol) ->
+                bottomBarItems.forEach { (destination, label, symbol) ->
                     val selected = when (destination) {
-                        EveryCinePage.HOME -> page in setOf(
-                            EveryCinePage.HOME,
-                            EveryCinePage.MOVIES,
-                            EveryCinePage.SERIES,
-                            EveryCinePage.LIVE,
-                            EveryCinePage.SPORTS,
-                        )
+                        EveryCinePage.HOME -> page in homeGroupPages
                         else -> page == destination
                     }
                     Column(
@@ -569,13 +586,14 @@ internal fun EveryCineLiveShowcase(
 
     // Carrega automaticamente o próximo lote (+4) SOMENTE quando o usuário realmente rolar até o fim
     LaunchedEffect(liveListState, canLoadMoreLive, state.isBusy, liveShowcaseDepth, groupedSections.size) {
+        if (!canLoadMoreLive || state.isBusy || groupedSections.size < 2) return@LaunchedEffect
         androidx.compose.runtime.snapshotFlow {
             val firstVisible = liveListState.firstVisibleItemIndex
             val lastVisible = liveListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             val total = liveListState.layoutInfo.totalItemsCount
-            Triple(firstVisible, lastVisible, total)
-        }.collect { (firstVisible, lastVisible, total) ->
-            if (canLoadMoreLive && !state.isBusy && groupedSections.size >= 2 && firstVisible > 0 && total > 3 && lastVisible >= total - 2) {
+            firstVisible > 0 && total > 3 && lastVisible >= total - 2
+        }.distinctUntilChanged().collect { nearEnd ->
+            if (nearEnd) {
                 delay(350L)
                 liveShowcaseDepth += 4
             }
@@ -597,6 +615,7 @@ internal fun EveryCineLiveShowcase(
                 emptyHeadline = "Os melhores canais ao vivo",
                 loading = state.isBusy && liveBanners.isEmpty(),
                 loadingLabel = "Carregando canais...",
+                autoScrollEnabled = isActivePage,
                 onClick = { selected ->
                     if (selected != null) onAction(AppAction.OpenEpg(selected))
                     else categories.firstOrNull()?.let(onSelectCategory)
@@ -633,7 +652,7 @@ internal fun EveryCineLiveShowcase(
             }
         }
 
-        items(groupedSections, key = { "live_cat_${it.first}" }) { (categoryName, channels) ->
+        items(groupedSections, key = { "live_cat_${it.first}" }, contentType = { "live_rail" }) { (categoryName, channels) ->
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier
@@ -677,7 +696,7 @@ internal fun EveryCineLiveShowcase(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(channels.take(24), key = { it.id }) { channel ->
+                    items(channels.take(24), key = { it.id }, contentType = { "live_card" }) { channel ->
                         LiveChannelSquareCard(
                             channel = channel,
                             onClick = { onAction(AppAction.OpenEpg(channel)) },
@@ -698,26 +717,17 @@ private fun LiveChannelSquareCard(
 ) {
     Surface(
         color = Color(0xFF141B2B),
-        shape = RoundedCornerShape(16.dp),
+        shape = liveCardShape16,
         modifier = modifier
             .aspectRatio(1f)
-            .border(1.dp, Color(0xFF232E45), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF232E45), liveCardShape16)
             .clickable(onClick = onClick),
     ) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Brush.verticalGradient(listOf(Color(0xFF1D283E), Color(0xFF121A2B))))
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFF8A9BB8).copy(alpha = 0.56f),
-                            Color(0xFF435470).copy(alpha = 0.24f),
-                            Color.Transparent,
-                        ),
-                        radius = 240f,
-                    ),
-                ),
+                .background(liveCardBaseGradient)
+                .background(liveCardRadialGlow),
         ) {
             EveryCineArtwork(
                 rawUrl = channel.logo,
@@ -727,8 +737,10 @@ private fun LiveChannelSquareCard(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 40.dp),
-                isBanner = true,
+                isBanner = false,
                 compactPlaceholder = true,
+                targetWidthPx = 280,
+                targetHeightPx = 280,
             )
             // Selo ● AO VIVO no canto superior esquerdo
             Row(
