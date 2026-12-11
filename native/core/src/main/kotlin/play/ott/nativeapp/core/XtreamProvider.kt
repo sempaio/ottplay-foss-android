@@ -199,12 +199,12 @@ internal class XtreamProvider(private val http: ProviderHttp) {
         var data: JsonObject? = null
         // M81 returns quickly while its bounded TMDB lookup continues in the background.
         // Poll only when the server explicitly says that metadata is still pending.
-        for (attempt in 0..3) {
+        for (attempt in 0..1) {
             data = try { api(config, "get_vod_info", "vod_id", entry.providerId) as? JsonObject }
                 catch (error: ProviderException) { if (error.statusCode in listOf(404, 405, 501)) return entry else throw error }
             val pending = (data?.get("info") as? JsonObject)?.get("metadata_pending")?.jsonPrimitive?.booleanOrNull == true
-            if (!pending || attempt == 3) break
-            delay(1000)
+            if (!pending || attempt == 1) break
+            delay(450)
         }
         val result = data ?: return entry
         val info = result["info"] as? JsonObject
@@ -240,11 +240,11 @@ internal class XtreamProvider(private val http: ProviderHttp) {
 
     suspend fun seriesInfo(config: SourceConfig, entry: MediaEntry): MediaEntry {
         var data: JsonObject? = null
-        for (attempt in 0..3) {
+        for (attempt in 0..1) {
             data = api(config, "get_series_info", "series_id", entry.providerId) as? JsonObject
             val pending = (data?.get("info") as? JsonObject)?.get("metadata_pending")?.jsonPrimitive?.booleanOrNull == true
-            if (!pending || attempt == 3) break
-            delay(1000)
+            if (!pending || attempt == 1) break
+            delay(450)
         }
         val info = data?.get("info") as? JsonObject ?: return entry
         val image = ArtworkUrls.normalizeUrl(

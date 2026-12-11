@@ -124,6 +124,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var liveWatchdogJob: Job? = null
     private val resolvedPosterKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val posterSemaphore = kotlinx.coroutines.sync.Semaphore(2)
+    private val movieDetailCache = java.util.concurrent.ConcurrentHashMap<String, MediaEntry>()
+    private val seriesDetailCache = java.util.concurrent.ConcurrentHashMap<String, Pair<MediaEntry, List<MediaEntry>>>()
+    private val epgCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Programme>>>()
     private val downloadManager = play.ott.nativeapp.download.OfflineDownloadManager.getInstance(application)
     private val deviceIsLowMemoryOrTvBox: Boolean = detectDeviceLowMemoryOrTvBox(application)
 
@@ -575,18 +578,30 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             is AppAction.OpenEpg -> {
                 detailJob?.cancel()
-                updateState { it.copy(epgEntry = action.entry, epgLoading = true, programmes = emptyList()) }
-                detailJob = operation {
-                    try {
-                        val programmes = repository.programmes(action.entry)
-                        updateState {
-                            if (it.epgEntry?.id == action.entry.id)
-                                it.copy(programmes = programmes, epgLoading = false)
-                            else it
-                        }
-                    } finally {
-                        updateState {
-                            if (it.epgEntry?.id == action.entry.id) it.copy(epgLoading = false) else it
+                val cacheKey = "${action.entry.sourceId}:${action.entry.id}"
+                val now = android.os.SystemClock.elapsedRealtime()
+                val cachedEpg = epgCache[cacheKey]?.takeIf { now - it.first < 5 * 60_000L }?.second
+                if (cachedEpg != null) {
+                    updateState { it.copy(epgEntry = action.entry, epgLoading = false, programmes = cachedEpg) }
+                } else {
+                    updateState { it.copy(epgEntry = action.entry, epgLoading = true, programmes = emptyList()) }
+                    detailJob = operation {
+                        try {
+                            val programmes = withTimeoutOrNull(4_500L) {
+                                repository.programmes(action.entry)
+                            }.orEmpty()
+                            if (programmes.isNotEmpty()) {
+                                epgCache[cacheKey] = android.os.SystemClock.elapsedRealtime() to programmes
+                            }
+                            updateState {
+                                if (it.epgEntry?.id == action.entry.id)
+                                    it.copy(programmes = programmes, epgLoading = false)
+                                else it
+                            }
+                        } finally {
+                            updateState {
+                                if (it.epgEntry?.id == action.entry.id) it.copy(epgLoading = false) else it
+                            }
                         }
                     }
                 }
@@ -599,30 +614,66 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             }
             is AppAction.OpenMovie -> {
                 detailJob?.cancel()
-                updateState { it.copy(movieEntry = action.entry, isBusy = true) }
-                detailJob = operation {
-                    val source = availableSources().first { it.id == action.entry.sourceId }
-                    val movie = repository.providers.loadMovieInfo(source, action.entry)
-                    propagateResolvedLogo(movie)
-                    updateState { if (it.movieEntry?.id == action.entry.id) it.copy(movieEntry = movie, isBusy = false) else it }
+                val cacheKey = "${action.entry.sourceId}:${action.entry.id}"
+                val cachedMovie = movieDetailCache[cacheKey]
+                if (cachedMovie != null) {
+                    updateState { it.copy(movieEntry = cachedMovie, isBusy = false) }
+                } else {
+                    updateState { it.copy(movieEntry = action.entry, isBusy = true) }
+                    detailJob = operation {
+                        try {
+                            val source = availableSources().first { it.id == action.entry.sourceId }
+                            val movie = withTimeoutOrNull(6_000L) {
+                                repository.providers.loadMovieInfo(source, action.entry)
+                            } ?: action.entry
+                            if (movie.description.isNotBlank() || movie.logo != action.entry.logo) {
+                                movieDetailCache[cacheKey] = movie
+                            }
+                            propagateResolvedLogo(movie)
+                            updateState { if (it.movieEntry?.id == action.entry.id) it.copy(movieEntry = movie, isBusy = false) else it }
+                        } finally {
+                            updateState { if (it.movieEntry?.id == action.entry.id) it.copy(isBusy = false) else it }
+                        }
+                    }
                 }
             }
             is AppAction.ResolvePoster -> resolvePosterInBackground(action.entry)
             AppAction.CloseMovie -> { detailJob?.cancel(); updateState { it.copy(movieEntry = null, isBusy = false) } }
             is AppAction.OpenSeries -> {
                 detailJob?.cancel()
-                updateState { it.copy(seriesEntry = action.entry, episodes = emptyList(), isBusy = true) }
-                detailJob = operation {
-                    val source = availableSources().first { it.id == action.entry.sourceId }
-                    // M3U series can have a direct video URL. Never send them to Xtream
-                    // get_series_info, which would fail even if that URL plays normally.
-                    val episodes = if (SeriesRecovery.needsEpisodeLookup(source.kind, action.entry))
-                        repository.providers.loadEpisodes(source, action.entry)
-                    else emptyList()
-                    val series = if (source.kind == SourceKind.XTREAM)
-                        repository.providers.loadSeriesInfo(source, action.entry) else action.entry
-                    propagateResolvedLogo(series)
-                    updateState { if (it.seriesEntry?.id == action.entry.id) it.copy(seriesEntry = series, episodes = episodes, isBusy = false) else it }
+                val cacheKey = "${action.entry.sourceId}:${action.entry.id}"
+                val cachedSeries = seriesDetailCache[cacheKey]
+                if (cachedSeries != null) {
+                    updateState { it.copy(seriesEntry = cachedSeries.first, episodes = cachedSeries.second, isBusy = false) }
+                } else {
+                    updateState { it.copy(seriesEntry = action.entry, episodes = emptyList(), isBusy = true) }
+                    detailJob = operation {
+                        try {
+                            val source = availableSources().first { it.id == action.entry.sourceId }
+                            val (episodes, series) = withTimeoutOrNull(8_000L) {
+                                coroutineScope {
+                                    val episodesDeferred = async {
+                                        if (SeriesRecovery.needsEpisodeLookup(source.kind, action.entry))
+                                            repository.providers.loadEpisodes(source, action.entry)
+                                        else emptyList()
+                                    }
+                                    val seriesDeferred = async {
+                                        if (source.kind == SourceKind.XTREAM)
+                                            repository.providers.loadSeriesInfo(source, action.entry)
+                                        else action.entry
+                                    }
+                                    episodesDeferred.await() to seriesDeferred.await()
+                                }
+                            } ?: (emptyList<MediaEntry>() to action.entry)
+                            if (episodes.isNotEmpty() || series.description.isNotBlank()) {
+                                seriesDetailCache[cacheKey] = series to episodes
+                            }
+                            propagateResolvedLogo(series)
+                            updateState { if (it.seriesEntry?.id == action.entry.id) it.copy(seriesEntry = series, episodes = episodes, isBusy = false) else it }
+                        } finally {
+                            updateState { if (it.seriesEntry?.id == action.entry.id) it.copy(isBusy = false) else it }
+                        }
+                    }
                 }
             }
             AppAction.CloseEpg -> { detailJob?.cancel(); updateState { it.copy(epgEntry = null, epgLoading = false, programmes = emptyList()) } }
