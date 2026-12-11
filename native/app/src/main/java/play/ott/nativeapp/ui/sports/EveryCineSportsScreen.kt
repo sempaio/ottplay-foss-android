@@ -689,7 +689,11 @@ private fun StadiumMatchCard(
                             }
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = matched.name,
+                                text = if (event.matchedChannels.size > 1) {
+                                    "${matched.name} (+${event.matchedChannels.size - 1})"
+                                } else {
+                                    matched.name
+                                },
                                 fontSize = 12.sp,
                                 color = sportsCyan,
                                 fontWeight = FontWeight.Bold,
