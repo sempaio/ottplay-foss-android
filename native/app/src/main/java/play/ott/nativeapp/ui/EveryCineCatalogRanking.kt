@@ -51,6 +51,10 @@ internal object EveryCineCatalogRanking {
 
     fun isAdultText(text: String?): Boolean {
         val norm = normalize(text)
+        return isAdultNormalized(norm)
+    }
+
+    private fun isAdultNormalized(norm: String): Boolean {
         if (norm.isEmpty()) return false
         for (ex in adultSafeExceptions) {
             if (norm.contains(ex)) return false
@@ -164,7 +168,7 @@ internal object EveryCineCatalogRanking {
             val watchCount = countNorm[norm] ?: if (norm in watchedNorm) 1 else 0
             val pop = if (adult) -100_000 else categoryPopularityScore(g.name, kind)
             val total = (if (adult) -1_000_000 else 0) + (watchCount * 3_000) + pop
-            Triple(g, total, deterministicMixScore(g.id, g.name))
+            Triple(g, total, deterministicMixScore(g.id))
         }
         return scored.sortedWith(
             compareByDescending<Triple<XtreamGroup, Int, Double>> { it.second }
@@ -172,14 +176,64 @@ internal object EveryCineCatalogRanking {
         ).map { it.first }
     }
 
+    private class ScoredEntry(val index: Int, val entry: MediaEntry, val score: Double)
+
     fun rankEntries(
         entries: List<MediaEntry>,
         kind: MediaKind,
         watchedIds: Set<String> = emptySet(),
         favoriteIds: Set<String> = emptySet(),
     ): List<MediaEntry> {
-        if (entries.size <= 1) return entries
-        return entries.sortedByDescending { entryScore(it, kind, watchedIds, favoriteIds) }
+        val n = entries.size
+        if (n <= 1) return entries
+        val groupAdultCache = HashMap<String, Boolean>(32)
+        val scores = DoubleArray(n)
+        for (i in 0 until n) {
+            val e = entries[i]
+            val groupAdult = groupAdultCache.getOrPut(e.group) { isAdultText(e.group) }
+            scores[i] = scoreEntryFast(e, kind, watchedIds, favoriteIds, groupAdult)
+        }
+        val indices = Array(n) { it }
+        java.util.Arrays.sort(indices) { a, b ->
+            val cmp = scores[b].compareTo(scores[a])
+            if (cmp != 0) cmp else a.compareTo(b)
+        }
+        return List(n) { entries[indices[it]] }
+    }
+
+    fun rankTopEntries(
+        entries: List<MediaEntry>,
+        kind: MediaKind,
+        limit: Int,
+        watchedIds: Set<String> = emptySet(),
+        favoriteIds: Set<String> = emptySet(),
+    ): List<MediaEntry> {
+        if (limit <= 0 || entries.isEmpty()) return emptyList()
+        if (entries.size <= limit) return rankEntries(entries, kind, watchedIds, favoriteIds)
+
+        val groupAdultCache = HashMap<String, Boolean>(32)
+        val heap = java.util.PriorityQueue<ScoredEntry>(limit + 1) { a, b ->
+            val cmp = a.score.compareTo(b.score)
+            if (cmp != 0) cmp else b.index.compareTo(a.index)
+        }
+
+        for (i in entries.indices) {
+            val e = entries[i]
+            val groupAdult = groupAdultCache.getOrPut(e.group) { isAdultText(e.group) }
+            val s = scoreEntryFast(e, kind, watchedIds, favoriteIds, groupAdult)
+            val top = heap.peek()
+            if (heap.size < limit) {
+                heap.add(ScoredEntry(i, e, s))
+            } else if (top != null && (s > top.score || (s == top.score && i < top.index))) {
+                heap.poll()
+                heap.add(ScoredEntry(i, e, s))
+            }
+        }
+
+        return heap.sortedWith { a, b ->
+            val cmp = b.score.compareTo(a.score)
+            if (cmp != 0) cmp else a.index.compareTo(b.index)
+        }.map { it.entry }
     }
 
     fun entryScore(
@@ -187,13 +241,29 @@ internal object EveryCineCatalogRanking {
         kind: MediaKind,
         watchedIds: Set<String> = emptySet(),
         favoriteIds: Set<String> = emptySet(),
+    ): Double = scoreEntryFast(
+        entry = entry,
+        kind = kind,
+        watchedIds = watchedIds,
+        favoriteIds = favoriteIds,
+        groupIsAdult = isAdultText(entry.group),
+    )
+
+    private fun scoreEntryFast(
+        entry: MediaEntry,
+        kind: MediaKind,
+        watchedIds: Set<String>,
+        favoriteIds: Set<String>,
+        groupIsAdult: Boolean,
     ): Double {
-        if (isAdultText(entry.name) || isAdultText(entry.group)) return -100_000.0
+        if (groupIsAdult) return -100_000.0
+        val norm = normalize(entry.name)
+        if (isAdultNormalized(norm)) return -100_000.0
+
         var score = 0.0
         if (entry.id in watchedIds) score += 2_000.0
         if (entry.id in favoriteIds) score += 1_000.0
 
-        val norm = normalize(entry.name)
         if (kind == MediaKind.LIVE) {
             score += when {
                 hasAny(norm, "globo sp", "globo rj", "tv globo") -> 820.0
@@ -208,7 +278,7 @@ internal object EveryCineCatalogRanking {
             }
             if (entry.logo.isNotBlank()) score += 45.0
             if (hasAny(norm, "fhd", "4k", "uhd")) score += 20.0
-            score += deterministicMixScore(entry.id, entry.name) * 0.75
+            score += deterministicMixScore(entry.id) * 0.75
         } else {
             if (hasAny(norm, "[cinema]", "cinema", "lancamento")) score += 260.0
             val year = extractRecentYearFast(entry.name)
@@ -227,20 +297,16 @@ internal object EveryCineCatalogRanking {
             if (entry.logo.contains("tmdb.org", ignoreCase = true)) score += 15.0
             if (entry.description.isNotBlank()) score += 25.0
             // Desempate determinístico não-alfabético (evita manter ordem A–Z do servidor)
-            score += deterministicMixScore(entry.id, entry.name)
+            score += deterministicMixScore(entry.id)
         }
         return score
     }
 
     /** Mistura determinística estável (0.0..19.999) que quebra empates A–Z sem sobrepor tiers reais. */
-    private fun deterministicMixScore(id: String, name: String): Double {
+    private fun deterministicMixScore(id: String): Double {
         var h = -0x7ee3623b928238b3L // FNV offset basis (64-bit)
         for (ch in id) {
             h = (h xor ch.code.toLong()) * 0x100000001b3L
-        }
-        h = (h xor 0xffL) * 0x100000001b3L
-        for (ch in name) {
-            h = (h xor ch.lowercaseChar().code.toLong()) * 0x100000001b3L
         }
         // Murmur3 fmix64 finalizer
         h = h xor (h ushr 33)

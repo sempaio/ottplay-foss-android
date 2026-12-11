@@ -921,34 +921,64 @@ private fun EveryCineHome(
     val watchedIds = remember(recent) { recent.map { it.entry.id }.toSet() }
     val computedHome by produceState(
         initialValue = Pair(emptyList<MediaEntry>(), emptyList<EveryCineSection>()),
-        state.entries, recent, state.favoriteIds, search, watchedIds,
+        isActivePage, state.entries, recent, state.favoriteIds, search, watchedIds,
     ) {
+        if (!isActivePage && value.second.isNotEmpty()) return@produceState
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val filtered = state.entries.filter { entry ->
-                (entry.kind != MediaKind.LIVE || !SportsMatcher.isSportsChannel(entry)) &&
-                    (search.isBlank() || entry.name.contains(search, ignoreCase = true))
+            val movies = ArrayList<MediaEntry>()
+            val series = ArrayList<MediaEntry>()
+            val live = ArrayList<MediaEntry>()
+            val vodByCategory = LinkedHashMap<String, MutableList<MediaEntry>>()
+
+            for (entry in state.entries) {
+                if (search.isNotBlank() && !entry.name.contains(search, ignoreCase = true)) continue
+                when (entry.kind) {
+                    MediaKind.MOVIE -> {
+                        movies.add(entry)
+                        val g = entry.group.trim()
+                        if (g.isNotEmpty()) vodByCategory.getOrPut(g) { ArrayList() }.add(entry)
+                    }
+                    MediaKind.SERIES -> {
+                        series.add(entry)
+                        val g = entry.group.trim()
+                        if (g.isNotEmpty()) vodByCategory.getOrPut(g) { ArrayList() }.add(entry)
+                    }
+                    MediaKind.LIVE -> {
+                        if (!SportsMatcher.isSportsChannel(entry)) live.add(entry)
+                    }
+                    else -> Unit
+                }
             }
-            val rankedMovies = EveryCineCatalogRanking.rankEntries(
-                filtered.filter { it.kind == MediaKind.MOVIE },
-                MediaKind.MOVIE,
-                watchedIds,
-                state.favoriteIds,
-            )
-            val rankedSeries = EveryCineCatalogRanking.rankEntries(
-                filtered.filter { it.kind == MediaKind.SERIES },
-                MediaKind.SERIES,
-                watchedIds,
-                state.favoriteIds,
-            )
-            val rankedLive = EveryCineCatalogRanking.rankEntries(
-                filtered.filter { it.kind == MediaKind.LIVE },
-                MediaKind.LIVE,
-                watchedIds,
-                state.favoriteIds,
-            )
-            val rankedContent = rankedMovies + rankedSeries + rankedLive
-            val computedBanners = everyCineBannerEntries(rankedContent, recent)
-            val computedSections = everyCineSections(rankedContent, recent, state.favoriteIds)
+
+            val favs = state.favoriteIds
+            val topPool = LinkedHashMap<Pair<String, String>, MediaEntry>(256)
+            fun addAllUnique(items: List<MediaEntry>) {
+                for (item in items) {
+                    topPool.putIfAbsent(item.sourceId to item.id, item)
+                }
+            }
+
+            addAllUnique(EveryCineCatalogRanking.rankTopEntries(movies, MediaKind.MOVIE, 20, watchedIds, favs))
+            addAllUnique(EveryCineCatalogRanking.rankTopEntries(series, MediaKind.SERIES, 20, watchedIds, favs))
+            addAllUnique(EveryCineCatalogRanking.rankTopEntries(live, MediaKind.LIVE, 20, watchedIds, favs))
+            if (favs.isNotEmpty()) {
+                val favMovies = movies.filter { it.id in favs }
+                val favSeries = series.filter { it.id in favs }
+                addAllUnique(EveryCineCatalogRanking.rankTopEntries(favMovies, MediaKind.MOVIE, 20, watchedIds, favs))
+                addAllUnique(EveryCineCatalogRanking.rankTopEntries(favSeries, MediaKind.SERIES, 20, watchedIds, favs))
+            }
+
+            var catCount = 0
+            for (catList in vodByCategory.values) {
+                if (catCount >= 8) break
+                val catKind = catList.firstOrNull()?.kind ?: continue
+                addAllUnique(EveryCineCatalogRanking.rankTopEntries(catList, catKind, 20, watchedIds, favs))
+                catCount++
+            }
+
+            val compactRanked = topPool.values.toList()
+            val computedBanners = everyCineBannerEntries(compactRanked, recent)
+            val computedSections = everyCineSections(compactRanked, recent, favs)
             computedBanners to computedSections
         }
     }
@@ -2050,25 +2080,25 @@ private fun EveryCineMediaShowcase(
 
     if (selectedCategory.isBlank()) {
         // Home-style showcase: Hero Banner Carousel + "Explore as categorias" chips + Horizontal Poster Rails
-        val filteredEntries = remember(state.entries, search, kind) {
-            state.entries.filter {
-                it.kind == kind && (search.isBlank() || it.name.contains(search, ignoreCase = true))
-            }
-        }
         val computedShowcase by produceState(
             initialValue = Pair(emptyList<MediaEntry>(), emptyList<EveryCineSection>()),
-            filteredEntries, recent, state.favoriteIds, kind, categories, showcaseDepth, state.lightModeActive, watchedIds,
+            isActivePage, state.entries, search, recent, state.favoriteIds, kind, categories, showcaseDepth, state.lightModeActive, watchedIds,
         ) {
+            if (!isActivePage && value.second.isNotEmpty()) return@produceState
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val filteredEntries = state.entries.filter {
+                    it.kind == kind && (search.isBlank() || it.name.contains(search, ignoreCase = true))
+                }
                 val bannerCandidates = filteredEntries.filter {
                     it.logo.isNotBlank() && !EveryCineCatalogRanking.isAdultText(it.group)
                 }
-                val rankedBanners = EveryCineCatalogRanking.rankEntries(
+                val rankedBanners = EveryCineCatalogRanking.rankTopEntries(
                     bannerCandidates,
                     kind = kind,
+                    limit = 10,
                     watchedIds = watchedIds,
                     favoriteIds = state.favoriteIds,
-                ).take(20)
+                )
                 val computedBanners = everyCineBannerEntriesForKind(
                     rankedBanners.ifEmpty { filteredEntries.take(20) },
                     recent,
@@ -2083,11 +2113,11 @@ private fun EveryCineMediaShowcase(
                     preferredCategoryOrder = categories,
                     maxCategoryRails = if (state.lightModeActive) minOf(6, maxOf(4, showcaseDepth)) else maxOf(4, showcaseDepth),
                     rankSectionEntries = { groupEntries ->
-                        EveryCineCatalogRanking.rankEntries(groupEntries, kind, watchedIds, state.favoriteIds)
+                        EveryCineCatalogRanking.rankTopEntries(groupEntries, kind, 20, watchedIds, state.favoriteIds)
                     },
                 ).map { section ->
                     if (section.title == "Minha lista") {
-                        section.copy(entries = EveryCineCatalogRanking.rankEntries(section.entries, kind, watchedIds, state.favoriteIds))
+                        section.copy(entries = EveryCineCatalogRanking.rankTopEntries(section.entries, kind, 20, watchedIds, state.favoriteIds))
                     } else {
                         section
                     }
@@ -2216,8 +2246,9 @@ private fun EveryCineMediaShowcase(
         // Category detail view: Chips + Back to Showcase header + 3-column responsive Poster Grid
         val visible by produceState(
             initialValue = emptyList<MediaEntry>(),
-            state.entries, kind, search, selectedCategory, hasRemoteCategories, watchedIds, state.favoriteIds,
+            isActivePage, state.entries, kind, search, selectedCategory, hasRemoteCategories, watchedIds, state.favoriteIds,
         ) {
+            if (!isActivePage && value.isNotEmpty()) return@produceState
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val rawVisible = if (hasRemoteCategories) {
                     everyCineVisibleRemote(state.entries, kind, setOf(selectedCategory), search)

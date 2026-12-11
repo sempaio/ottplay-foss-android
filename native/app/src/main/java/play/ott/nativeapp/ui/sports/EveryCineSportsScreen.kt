@@ -87,19 +87,25 @@ internal fun EveryCineSportsScreen(
     val uiState by sportsViewModel.uiState.collectAsState()
     val requestedGroupIds = remember(state.selectedSourceId) { mutableStateListOf<String>() }
 
-    // Garante carregamento lazy das categorias esportivas ao vivo quando o usuário abre a aba Esportes
+    // Garante carregamento lazy das categorias esportivas ao vivo quando o usuário abre a aba Futebol
     LaunchedEffect(isActivePage, state.xtreamGroups, state.selectedSourceId) {
         if (!isActivePage || state.xtreamGroups.isEmpty()) return@LaunchedEffect
-        val liveGroups = state.xtreamGroups.filter { it.kind == MediaKind.LIVE && it.name.isNotBlank() }
-        val sportsGroups = liveGroups.filter { SportsMatcher.isSportsCategoryName(it.name) }
-        val targetGroups = if (sportsGroups.isNotEmpty()) sportsGroups else liveGroups.take(4)
-        val missingIds = targetGroups
-            .map { it.id }
-            .distinct()
-            .filter { id ->
-                id !in requestedGroupIds &&
-                    state.entries.none { it.kind == MediaKind.LIVE && it.group.trim().equals(targetGroups.firstOrNull { g -> g.id == id }?.name?.trim(), ignoreCase = true) }
+        val missingIds = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val liveGroups = state.xtreamGroups.filter { it.kind == MediaKind.LIVE && it.name.isNotBlank() }
+            val sportsGroups = liveGroups.filter { SportsMatcher.isSportsCategoryName(it.name) }
+            val targetGroups = if (sportsGroups.isNotEmpty()) sportsGroups else liveGroups.take(4)
+            val loadedLiveGroups = HashSet<String>(64)
+            for (entry in state.entries) {
+                if (entry.kind == MediaKind.LIVE) {
+                    val g = entry.group.trim().lowercase()
+                    if (g.isNotEmpty()) loadedLiveGroups.add(g)
+                }
             }
+            targetGroups
+                .filter { g -> g.id !in requestedGroupIds && g.name.trim().lowercase() !in loadedLiveGroups }
+                .map { it.id }
+                .distinct()
+        }
         if (missingIds.isNotEmpty()) {
             requestedGroupIds.addAll(missingIds)
             onAction(AppAction.OpenXtreamGroups(MediaKind.LIVE, missingIds))

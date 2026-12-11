@@ -73,4 +73,47 @@ class EveryCineCatalogRankingTest {
         val firstTenNames = filmesSection.entries.take(10).map { it.name }
         assertFalse(firstTenNames == firstTenNames.sorted(), "Top items must not remain strictly A-Z: $firstTenNames")
     }
+
+    @Test
+    fun rankTopEntries_matchesFullSortOn20kMoviesAndRunsFast() {
+        val catalog20k = (1..20_000).map { i ->
+            val group = if (i <= 15_000) "Variedades" else "FILMES | Ação"
+            val name = when {
+                i == 19_999 -> "Michael [Cinema] 2026 4K"
+                i == 14_500 -> "Zootopia 4K Hybrid"
+                i % 500 == 0 -> "Filme Adulto +18 $i"
+                i % 100 == 0 -> "Lançamento $i 2025 Dublado"
+                else -> "Filme Comum $i"
+            }
+            MediaEntry(
+                id = "vod-$i",
+                sourceId = "m81",
+                name = name,
+                kind = MediaKind.MOVIE,
+                group = group,
+                logo = if (i % 2 == 0) "https://image.tmdb.org/t/p/w500/$i.jpg" else "",
+            )
+        }
+        val action5k = catalog20k.subList(15_000, 20_000)
+
+        val tTopStart = System.nanoTime()
+        val top20 = EveryCineCatalogRanking.rankTopEntries(catalog20k, MediaKind.MOVIE, limit = 20)
+        val top20Ms = (System.nanoTime() - tTopStart) / 1_000_000L
+
+        val tFullStart = System.nanoTime()
+        val fullSorted = EveryCineCatalogRanking.rankEntries(catalog20k, MediaKind.MOVIE)
+        val full20kMs = (System.nanoTime() - tFullStart) / 1_000_000L
+
+        val t5kStart = System.nanoTime()
+        EveryCineCatalogRanking.rankEntries(action5k, MediaKind.MOVIE)
+        val action5kMs = (System.nanoTime() - t5kStart) / 1_000_000L
+
+        println("RANK_BENCH: rankTopEntries(20k,20)=${top20Ms}ms | rankEntries(20k)=${full20kMs}ms | rankEntries(5k)=${action5kMs}ms")
+
+        assertEquals(20, top20.size)
+        assertEquals(fullSorted.take(20).map { it.id }, top20.map { it.id })
+        assertEquals("vod-19999", top20.first().id)
+        assertTrue(top20Ms < 1_000L, "rankTopEntries(20k) took ${top20Ms}ms")
+        assertTrue(full20kMs < 2_000L, "rankEntries(20k) took ${full20kMs}ms")
+    }
 }

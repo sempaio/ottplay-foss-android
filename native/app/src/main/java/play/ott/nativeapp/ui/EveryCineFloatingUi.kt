@@ -450,8 +450,9 @@ internal fun EveryCineLiveShowcase(
             emptyList<MediaEntry>(),
             emptyList<Pair<String, List<MediaEntry>>>(),
         ),
-        state.entries, state.favoriteIds, search, categories, watchedIds,
+        isActivePage, state.entries, state.favoriteIds, search, categories, watchedIds,
     ) {
+        if (!isActivePage && value.third.isNotEmpty()) return@produceState
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val raw = state.entries.filter { entry ->
                 entry.kind == MediaKind.LIVE &&
@@ -460,7 +461,7 @@ internal fun EveryCineLiveShowcase(
             }
             val deduped = deduplicateLiveEntries(raw)
             val bannerCandidates = deduped.filter { it.logo.isNotBlank() && !EveryCineCatalogRanking.isAdultText(it.group) }
-            val banners = EveryCineCatalogRanking.rankEntries(bannerCandidates, MediaKind.LIVE, watchedIds, state.favoriteIds).take(6)
+            val banners = EveryCineCatalogRanking.rankTopEntries(bannerCandidates, MediaKind.LIVE, 6, watchedIds, state.favoriteIds)
 
             val grouped = LinkedHashMap<String, MutableList<MediaEntry>>()
             deduped.forEach { ch ->
@@ -472,12 +473,12 @@ internal fun EveryCineLiveShowcase(
             categories.forEach { cat ->
                 val match = grouped.entries.firstOrNull { it.key.equals(cat, ignoreCase = true) }
                 if (match != null && seen.add(match.key.lowercase())) {
-                    ordered.add(match.key to EveryCineCatalogRanking.rankEntries(match.value, MediaKind.LIVE, watchedIds, state.favoriteIds).take(30))
+                    ordered.add(match.key to EveryCineCatalogRanking.rankTopEntries(match.value, MediaKind.LIVE, 30, watchedIds, state.favoriteIds))
                 }
             }
             grouped.forEach { (k, v) ->
                 if (seen.add(k.lowercase())) {
-                    ordered.add(k to EveryCineCatalogRanking.rankEntries(v, MediaKind.LIVE, watchedIds, state.favoriteIds).take(30))
+                    ordered.add(k to EveryCineCatalogRanking.rankTopEntries(v, MediaKind.LIVE, 30, watchedIds, state.favoriteIds))
                 }
             }
             Triple(deduped, banners, ordered)
@@ -501,13 +502,18 @@ internal fun EveryCineLiveShowcase(
     }
 
     if (selectedCategory.isNotBlank()) {
-        val categoryChannels = remember(allLive, selectedCategory, watchedIds, state.favoriteIds) {
-            EveryCineCatalogRanking.rankEntries(
-                allLive.filter { it.group.trim().equals(selectedCategory.trim(), ignoreCase = true) },
-                MediaKind.LIVE,
-                watchedIds,
-                state.favoriteIds,
-            )
+        val categoryChannels by androidx.compose.runtime.produceState(
+            initialValue = emptyList<MediaEntry>(),
+            allLive, selectedCategory, watchedIds, state.favoriteIds,
+        ) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                EveryCineCatalogRanking.rankEntries(
+                    allLive.filter { it.group.trim().equals(selectedCategory.trim(), ignoreCase = true) },
+                    MediaKind.LIVE,
+                    watchedIds,
+                    state.favoriteIds,
+                )
+            }
         }
         Column(Modifier.fillMaxSize().testTag("everycine-live-category-grid")) {
             Row(
