@@ -292,4 +292,38 @@ class SportsMatcherTest {
         assertTrue("CAZÉ TV HD" in matchedEuropa)
         assertTrue("SPORTYNET" in matchedEuropa)
     }
+
+    @Test
+    fun uiStateDefaultsToFutebolAndGroupsOtherSportsWithoutOverlapInLiveTv() {
+        val mixedEvents = listOf(
+            SportsEvent(id = "f1", sport = SportCategory.SOCCER, leagueName = "Brasileirão Série A", title = "Flamengo x Vasco", homeTeam = "Flamengo", awayTeam = "Vasco"),
+            SportsEvent(id = "b1", sport = SportCategory.BASKETBALL, leagueName = "NBA", title = "Lakers vs Celtics", homeTeam = "Lakers", awayTeam = "Celtics"),
+            SportsEvent(id = "n1", sport = SportCategory.NFL, leagueName = "NFL", title = "Chiefs vs Bills", homeTeam = "Chiefs", awayTeam = "Bills"),
+            SportsEvent(id = "m1", sport = SportCategory.MMA, leagueName = "UFC", title = "UFC Fight Night", homeTeam = "Fighter A", awayTeam = "Fighter B"),
+            SportsEvent(id = "r1", sport = SportCategory.MOTORSPORT, leagueName = "Fórmula 1", title = "GP Interlagos", homeTeam = "GP Interlagos", awayTeam = ""),
+        )
+
+        val defaultState = SportsUiState(events = mixedEvents)
+        assertEquals(SportCategory.SOCCER, defaultState.selectedCategory)
+        assertEquals(listOf("f1"), defaultState.categoryEvents.map { it.id })
+
+        val otherState = defaultState.copy(selectedCategory = SportCategory.OTHER)
+        assertEquals(listOf("b1", "n1", "m1", "r1"), otherState.categoryEvents.map { it.id })
+
+        val mixedLive = listOf(
+            channel("globo", "GLOBO 4K", "CANAIS: 4K ⭐"),
+            channel("sbt", "SBT HD", "CANAIS: SBT ✨"),
+            channel("espn", "ESPN 4K", "CANAIS: 4K ⭐"),
+            channel("prem", "PREMIERE CLUBES 4K", "CANAIS: 4K ⭐"),
+            channel("sportynet", "SPORTYNET", "CANAIS: PPV / ESPORTES ⚽"),
+            channel("caze", "CAZÉ TV HD", "CANAIS: PPV / ESPORTES ⚽"),
+            channel("disney-b", "DISNEY + 01 HD", "CANAIS: DISNEY + SÉRIE B ⚽"),
+        )
+        val futebolChannels = mixedLive.filter { SportsMatcher.isSportsChannel(it) }
+        val tvAoVivoChannels = mixedLive.filter { !SportsMatcher.isSportsChannel(it) }
+
+        assertEquals(listOf("espn", "prem", "sportynet", "caze", "disney-b"), futebolChannels.map { it.id })
+        assertEquals(listOf("globo", "sbt"), tvAoVivoChannels.map { it.id })
+        assertTrue(futebolChannels.map { it.id }.intersect(tvAoVivoChannels.map { it.id }.toSet()).isEmpty())
+    }
 }

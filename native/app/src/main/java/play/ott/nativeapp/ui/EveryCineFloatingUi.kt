@@ -62,6 +62,7 @@ import play.ott.nativeapp.core.MediaEntry
 import play.ott.nativeapp.core.MediaKind
 import play.ott.nativeapp.core.Programme
 import play.ott.nativeapp.data.RecentPlayback
+import play.ott.nativeapp.sports.SportsMatcher
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -157,15 +158,15 @@ internal fun EveryCineFloatingTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .height(50.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Botão flutuante esquerdo (⋮)
                 Box {
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(44.dp)
                             .shadow(6.dp, CircleShape)
                             .clip(CircleShape)
                             .background(floatingPillSurface)
@@ -174,7 +175,7 @@ internal fun EveryCineFloatingTopBar(
                             .testTag("everycine-top-more"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("⋮", color = floatingWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("⋮", color = floatingWhite, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                     DropdownMenu(
                         expanded = menuExpanded,
@@ -205,29 +206,30 @@ internal fun EveryCineFloatingTopBar(
                     }
                 }
 
-                // Pílula central flutuante: Filmes | Séries | TV ao Vivo
+                // Pílula central flutuante: Filmes | Séries | TV ao Vivo | Futebol
                 val tabs = listOf(
-                    EveryCinePage.MOVIES to "Filmes",
-                    EveryCinePage.SERIES to "Séries",
-                    EveryCinePage.LIVE to "TV ao Vivo",
+                    Triple(EveryCinePage.MOVIES, "Filmes", 0.95f),
+                    Triple(EveryCinePage.SERIES, "Séries", 0.90f),
+                    Triple(EveryCinePage.LIVE, "TV ao Vivo", 1.25f),
+                    Triple(EveryCinePage.SPORTS, "Futebol", 1.00f),
                 )
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
+                        .height(46.dp)
                         .shadow(6.dp, CircleShape)
                         .clip(CircleShape)
                         .background(floatingPillSurface)
                         .border(1.dp, Color(0xFF232E45), CircleShape)
-                        .padding(4.dp)
+                        .padding(3.dp)
                         .testTag("everycine-floating-top-tabs"),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    tabs.forEach { (dest, label) ->
+                    tabs.forEach { (dest, label, weight) ->
                         val selected = page == dest
                         Box(
                             modifier = Modifier
-                                .weight(1f)
+                                .weight(weight)
                                 .fillMaxHeight()
                                 .clip(CircleShape)
                                 .background(if (selected) floatingPillSelected else Color.Transparent)
@@ -238,7 +240,7 @@ internal fun EveryCineFloatingTopBar(
                             Text(
                                 text = label,
                                 color = if (selected) floatingWhite else floatingGrey,
-                                fontSize = 14.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -250,7 +252,7 @@ internal fun EveryCineFloatingTopBar(
                 // Botão flutuante direito (Busca)
                 Box(
                     modifier = Modifier
-                        .size(50.dp)
+                        .size(44.dp)
                         .shadow(6.dp, CircleShape)
                         .clip(CircleShape)
                         .background(floatingPillSurface)
@@ -259,7 +261,7 @@ internal fun EveryCineFloatingTopBar(
                         .testTag("everycine-search-entry"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("⌕", color = floatingWhite, fontSize = 24.sp)
+                    Text("⌕", color = floatingWhite, fontSize = 22.sp)
                 }
             }
         }
@@ -268,7 +270,7 @@ internal fun EveryCineFloatingTopBar(
 
 /**
  * Barra flutuante inferior:
- * Início · Esportes · Favoritos · Downloads · Perfil
+ * Início · Favoritos · Downloads · Perfil
  */
 @Composable
 internal fun EveryCineFloatingBottomBar(
@@ -279,7 +281,6 @@ internal fun EveryCineFloatingBottomBar(
 ) {
     val items = listOf(
         Triple(EveryCinePage.HOME, "Início", "⌂"),
-        Triple(EveryCinePage.SPORTS, "Esportes", "⚽"),
         Triple(EveryCinePage.FAVORITES, "Favoritos", "♥"),
         Triple(EveryCinePage.DOWNLOADS, "Downloads", "⬇"),
         Triple(EveryCinePage.PROFILE, "Perfil", "◉"),
@@ -289,7 +290,7 @@ internal fun EveryCineFloatingBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
@@ -315,7 +316,7 @@ internal fun EveryCineFloatingBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEach { (destination, label, symbol) ->
@@ -325,6 +326,7 @@ internal fun EveryCineFloatingBottomBar(
                             EveryCinePage.MOVIES,
                             EveryCinePage.SERIES,
                             EveryCinePage.LIVE,
+                            EveryCinePage.SPORTS,
                         )
                         else -> page == destination
                     }
@@ -342,13 +344,13 @@ internal fun EveryCineFloatingBottomBar(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(if (selected) floatingPillSelected else Color.Transparent)
-                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                                .padding(horizontal = 14.dp, vertical = 3.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = symbol,
-                                    fontSize = 16.sp,
+                                    fontSize = 17.sp,
                                     color = if (selected) floatingCyan else floatingGrey,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -400,7 +402,11 @@ internal fun EveryCineLiveShowcase(
     }
     val remoteLiveGroups = remember(state.xtreamGroups, watchedGroupNames) {
         EveryCineCatalogRanking.rankXtreamGroups(
-            groups = state.xtreamGroups.filter { it.kind == MediaKind.LIVE && it.name.isNotBlank() },
+            groups = state.xtreamGroups.filter {
+                it.kind == MediaKind.LIVE &&
+                    it.name.isNotBlank() &&
+                    !SportsMatcher.isSportsCategoryName(it.name)
+            },
             kind = MediaKind.LIVE,
             watchedGroupNames = watchedGroupNames,
         )
@@ -410,7 +416,7 @@ internal fun EveryCineLiveShowcase(
         if (remoteLiveGroups.isNotEmpty()) {
             remoteLiveGroups.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct()
         } else {
-            val rawNames = state.entries.filter { it.kind == MediaKind.LIVE }
+            val rawNames = state.entries.filter { it.kind == MediaKind.LIVE && !SportsMatcher.isSportsChannel(it) }
                 .map { it.group.trim() }.filter { it.isNotEmpty() }.distinct()
             EveryCineCatalogRanking.rankXtreamGroups(
                 groups = rawNames.mapIndexed { idx, n -> play.ott.nativeapp.core.XtreamGroup(idx.toString(), n, MediaKind.LIVE) },
@@ -444,20 +450,17 @@ internal fun EveryCineLiveShowcase(
             emptyList<MediaEntry>(),
             emptyList<Pair<String, List<MediaEntry>>>(),
         ),
-        state.entries, search, categories, watchedIds,
+        state.entries, state.favoriteIds, search, categories, watchedIds,
     ) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val raw = state.entries.filter { entry ->
                 entry.kind == MediaKind.LIVE &&
+                    !SportsMatcher.isSportsChannel(entry) &&
                     (search.isBlank() || entry.name.contains(search, ignoreCase = true) || entry.group.contains(search, ignoreCase = true))
             }
             val deduped = deduplicateLiveEntries(raw)
-            val sample = deduped
-                .asSequence()
-                .filter { it.logo.isNotBlank() && !EveryCineCatalogRanking.isAdultText(it.group) }
-                .take(40)
-                .toList()
-            val banners = EveryCineCatalogRanking.rankEntries(sample, MediaKind.LIVE, watchedIds).take(6)
+            val bannerCandidates = deduped.filter { it.logo.isNotBlank() && !EveryCineCatalogRanking.isAdultText(it.group) }
+            val banners = EveryCineCatalogRanking.rankEntries(bannerCandidates, MediaKind.LIVE, watchedIds, state.favoriteIds).take(6)
 
             val grouped = LinkedHashMap<String, MutableList<MediaEntry>>()
             deduped.forEach { ch ->
@@ -469,12 +472,12 @@ internal fun EveryCineLiveShowcase(
             categories.forEach { cat ->
                 val match = grouped.entries.firstOrNull { it.key.equals(cat, ignoreCase = true) }
                 if (match != null && seen.add(match.key.lowercase())) {
-                    ordered.add(match.key to EveryCineCatalogRanking.rankEntries(match.value.take(30), MediaKind.LIVE, watchedIds))
+                    ordered.add(match.key to EveryCineCatalogRanking.rankEntries(match.value, MediaKind.LIVE, watchedIds, state.favoriteIds).take(30))
                 }
             }
             grouped.forEach { (k, v) ->
                 if (seen.add(k.lowercase())) {
-                    ordered.add(k to EveryCineCatalogRanking.rankEntries(v.take(30), MediaKind.LIVE, watchedIds))
+                    ordered.add(k to EveryCineCatalogRanking.rankEntries(v, MediaKind.LIVE, watchedIds, state.favoriteIds).take(30))
                 }
             }
             Triple(deduped, banners, ordered)
@@ -491,12 +494,20 @@ internal fun EveryCineLiveShowcase(
     val groupedSections = computedLive.third
 
     val liveRecent = remember(recent) {
-        recent.map { it.entry }.filter { it.kind == MediaKind.LIVE }.distinctBy { it.id }.take(12)
+        recent.map { it.entry }
+            .filter { it.kind == MediaKind.LIVE && !SportsMatcher.isSportsChannel(it) }
+            .distinctBy { it.id }
+            .take(12)
     }
 
     if (selectedCategory.isNotBlank()) {
-        val categoryChannels = remember(allLive, selectedCategory) {
-            allLive.filter { it.group.trim().equals(selectedCategory.trim(), ignoreCase = true) }
+        val categoryChannels = remember(allLive, selectedCategory, watchedIds, state.favoriteIds) {
+            EveryCineCatalogRanking.rankEntries(
+                allLive.filter { it.group.trim().equals(selectedCategory.trim(), ignoreCase = true) },
+                MediaKind.LIVE,
+                watchedIds,
+                state.favoriteIds,
+            )
         }
         Column(Modifier.fillMaxSize().testTag("everycine-live-category-grid")) {
             Row(

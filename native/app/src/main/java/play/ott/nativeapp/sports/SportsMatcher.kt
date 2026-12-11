@@ -355,7 +355,7 @@ object SportsMatcher {
                             chName.contains("sportynet") || chName.contains("sporty net") -> score += 40
                     }
                 }
-                SportCategory.ALL -> Unit
+                SportCategory.ALL, SportCategory.OTHER -> Unit
             }
 
             if (score > 0) {

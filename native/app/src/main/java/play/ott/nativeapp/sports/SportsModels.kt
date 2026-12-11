@@ -8,8 +8,9 @@ import java.time.ZoneId
 private val SAO_PAULO_ZONE: ZoneId = ZoneId.of("America/Sao_Paulo")
 
 enum class SportCategory(val labelPt: String) {
-    ALL("Todos"),
     SOCCER("Futebol"),
+    OTHER("Outros"),
+    ALL("Todos"),
     BASKETBALL("Basquete"),
     NFL("NFL"),
     MMA("UFC / Lutas"),
@@ -149,7 +150,7 @@ data class SportsMatchDetail(
 
 data class SportsUiState(
     val isLoading: Boolean = false,
-    val selectedCategory: SportCategory = SportCategory.ALL,
+    val selectedCategory: SportCategory = SportCategory.SOCCER,
     val selectedDay: SportsDayFilter = SportsDayFilter.TODAY,
     val events: List<SportsEvent> = emptyList(),
     val sportsChannels: List<MediaEntry> = emptyList(),
@@ -161,17 +162,19 @@ data class SportsUiState(
     val remindedEventIds: Set<String> = emptySet(),
 ) {
     val categoryEvents: List<SportsEvent>
-        get() = if (selectedCategory == SportCategory.ALL) {
-            events
-        } else {
-            events.filter { it.sport == selectedCategory }
+        get() = when (selectedCategory) {
+            SportCategory.ALL -> events
+            SportCategory.OTHER -> events.filter { it.sport != SportCategory.SOCCER }
+            else -> events.filter { it.sport == selectedCategory }
         }
 
     val filteredEvents: List<SportsEvent>
         get() {
-            // Usa a data de referência real dos eventos ativos (ou relógio local como fallback)
+            // Usa a data de referência real dos eventos da categoria ativa (ou de todos os eventos / relógio local como fallback)
             // para evitar esvaziar "Hoje" caso o relógio do aparelho divirja do servidor.
-            val anchorDate = events.firstOrNull { it.isLive }?.localDateBr()
+            val anchorDate = categoryEvents.firstOrNull { it.isLive }?.localDateBr()
+                ?: categoryEvents.mapNotNull { it.localDateBr() }.minOrNull()
+                ?: events.firstOrNull { it.isLive }?.localDateBr()
                 ?: events.mapNotNull { it.localDateBr() }.minOrNull()
                 ?: LocalDate.now(SAO_PAULO_ZONE)
             return when (selectedDay) {

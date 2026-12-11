@@ -145,11 +145,12 @@ internal fun EveryCineSportsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        val showingOtherSports = uiState.selectedCategory == SportCategory.OTHER
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("⚽", fontSize = 22.sp)
+                            Text(if (showingOtherSports) "🏆" else "⚽", fontSize = 22.sp)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Esportes",
+                                text = if (showingOtherSports) "Outros Esportes" else "Futebol",
                                 color = sportsWhite,
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.ExtraBold,
@@ -247,17 +248,24 @@ internal fun EveryCineSportsScreen(
                 }
             }
 
-            // Filtros de modalidade
+            // Filtros de modalidade: Futebol (padrão) | Outros (demais esportes)
             item {
+                val modalityTabs = remember { listOf(SportCategory.SOCCER, SportCategory.OTHER) }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 18.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(SportCategory.entries) { category ->
+                    items(modalityTabs) { category ->
                         val selected = uiState.selectedCategory == category
                         FilterChip(
                             selected = selected,
                             onClick = { sportsViewModel.selectCategory(category) },
+                            leadingIcon = {
+                                Text(
+                                    text = if (category == SportCategory.SOCCER) "⚽" else "🏆",
+                                    fontSize = 13.sp,
+                                )
+                            },
                             label = {
                                 Text(
                                     text = category.labelPt,
@@ -358,7 +366,7 @@ internal fun EveryCineSportsScreen(
             // Canais de Esportes reais do catálogo
             item {
                 SportsSectionHeader(
-                    title = "Canais de Esportes (${uiState.sportsChannels.size})",
+                    title = "Canais de Futebol e Esportes (${uiState.sportsChannels.size})",
                     accent = sportsCyan,
                 )
             }

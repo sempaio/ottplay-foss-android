@@ -113,6 +113,7 @@ internal fun everyCineKindSections(
     kind: MediaKind,
     preferredCategoryOrder: List<String> = emptyList(),
     maxCategoryRails: Int = 12,
+    rankSectionEntries: ((List<MediaEntry>) -> List<MediaEntry>)? = null,
 ): List<EveryCineSection> {
     val sections = ArrayList<EveryCineSection>(maxCategoryRails + 2)
     val resumable = recent.asSequence()
@@ -159,11 +160,9 @@ internal fun everyCineKindSections(
     }
 
     orderedGroups.asSequence().take(maxCategoryRails).forEach { category ->
-        val selected = grouped[category].orEmpty()
-            .asSequence()
-            .distinctBy { it.sourceId to it.id }
-            .take(20)
-            .toList()
+        val rawGroupEntries = grouped[category].orEmpty().distinctBy { it.sourceId to it.id }
+        val rankedEntries = if (rankSectionEntries != null) rankSectionEntries(rawGroupEntries) else rawGroupEntries
+        val selected = rankedEntries.take(20)
         if (selected.isNotEmpty()) sections += EveryCineSection(category, selected)
     }
 
@@ -173,7 +172,9 @@ internal fun everyCineKindSections(
             MediaKind.LIVE -> "TV ao vivo"
             else -> "Filmes"
         }
-        sections += EveryCineSection(label, ungrouped.distinctBy { it.sourceId to it.id }.take(20))
+        val dedupedUngrouped = ungrouped.distinctBy { it.sourceId to it.id }
+        val rankedUngrouped = if (rankSectionEntries != null) rankSectionEntries(dedupedUngrouped) else dedupedUngrouped
+        sections += EveryCineSection(label, rankedUngrouped.take(20))
     }
 
     return sections

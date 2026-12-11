@@ -89,6 +89,7 @@ internal object EveryCineCatalogRanking {
                 hasAny(norm, "mais assistid", "em alta", "populares", "destaque", "top ") -> 950
                 hasAny(norm, "lancamento", "2026", "2025") -> 900
                 hasAny(norm, "cinema", "oscar") -> 840
+                hasAny(norm, "4k", "uhd") -> 820
                 hasAny(norm, "netflix") -> 780
                 hasAny(norm, "max", "hbo") -> 740
                 hasAny(norm, "disney") -> 710
@@ -97,9 +98,10 @@ internal object EveryCineCatalogRanking {
                 hasAny(norm, "paramount", "apple", "star+") -> 600
                 hasAny(norm, "acao", "aventura", "heroi", "marvel", "dc") -> 540
                 hasAny(norm, "comedia", "animacao", "infantil", "familia") -> 490
-                hasAny(norm, "ficcao", "suspense", "terror", "drama") -> 440
-                hasAny(norm, "nacional", "brasil", "4k", "uhd", "2024", "dublado") -> 360
-                hasAny(norm, "classico", "documentario", "romance", "guerra") -> 260
+                hasAny(norm, "ficcao", "suspense", "terror", "drama", "fantasia", "crime", "dramas curtos") -> 440
+                hasAny(norm, "nacional", "brasil", "2024", "dublado") -> 360
+                hasAny(norm, "classico", "documentario", "romance", "guerra", "natalino") -> 240
+                hasAny(norm, "legendado") -> 220
                 hasAny(norm, "outros", "diversos", "coletanea") -> 50
                 else -> 180
             }
@@ -113,11 +115,16 @@ internal object EveryCineCatalogRanking {
                 hasAny(norm, "prime", "amazon") -> 670
                 hasAny(norm, "paramount", "star+") -> 620
                 hasAny(norm, "apple") -> 580
-                hasAny(norm, "novela", "dorama", "k-drama", "anime") -> 520
+                hasAny(norm, "novela", "dorama", "k-drama", "anime", "crunchyroll") -> 520
+                hasAny(norm, "discovery plus") -> 480
                 hasAny(norm, "acao", "drama", "comedia", "ficcao", "suspense", "crime", "policial") -> 460
-                hasAny(norm, "infantil", "nacional", "brasil", "minisserie", "reality", "turca") -> 340
+                hasAny(norm, "turca") -> 440
+                hasAny(norm, "lionsgate") -> 420
+                hasAny(norm, "mexicana") -> 380
+                hasAny(norm, "claro video") -> 360
+                hasAny(norm, "infantil", "nacional", "brasil", "minisserie", "reality") -> 340
                 hasAny(norm, "documentario", "2024") -> 260
-                hasAny(norm, "amc", "brasil paralelo", "outros", "diversos") -> 80
+                hasAny(norm, "outras produtoras", "amc", "brasil paralelo", "outros", "diversos") -> 90
                 else -> 180
             }
             MediaKind.LIVE -> when {
@@ -157,10 +164,10 @@ internal object EveryCineCatalogRanking {
             val watchCount = countNorm[norm] ?: if (norm in watchedNorm) 1 else 0
             val pop = if (adult) -100_000 else categoryPopularityScore(g.name, kind)
             val total = (if (adult) -1_000_000 else 0) + (watchCount * 3_000) + pop
-            Triple(g, total, g.id.toLongOrNull() ?: 0L)
+            Triple(g, total, deterministicMixScore(g.id, g.name))
         }
         return scored.sortedWith(
-            compareByDescending<Triple<XtreamGroup, Int, Long>> { it.second }
+            compareByDescending<Triple<XtreamGroup, Int, Double>> { it.second }
                 .thenByDescending { it.third }
         ).map { it.first }
     }
@@ -201,7 +208,9 @@ internal object EveryCineCatalogRanking {
             }
             if (entry.logo.isNotBlank()) score += 45.0
             if (hasAny(norm, "fhd", "4k", "uhd")) score += 20.0
+            score += deterministicMixScore(entry.id, entry.name) * 0.75
         } else {
+            if (hasAny(norm, "[cinema]", "cinema", "lancamento")) score += 260.0
             val year = extractRecentYearFast(entry.name)
             score += when {
                 year >= 2026 -> 420.0
@@ -212,26 +221,35 @@ internal object EveryCineCatalogRanking {
                 year in 2015..2019 -> 80.0
                 else -> 0.0
             }
-            if (hasAny(norm, "4k", "uhd")) score += 70.0
+            if (hasAny(norm, "4k", "uhd", "hybrid")) score += 70.0
             if (hasAny(norm, "dublado", "dual")) score += 35.0
             if (entry.logo.isNotBlank()) score += 50.0
+            if (entry.logo.contains("tmdb.org", ignoreCase = true)) score += 15.0
             if (entry.description.isNotBlank()) score += 25.0
-            // Desempate por ID mais recente (evita cair em ordem alfabética A–Z!)
-            val numericId = extractNumericIdFast(entry.providerId.ifBlank { entry.id })
-            if (numericId > 0L) score += (numericId.toDouble() % 1_000_000.0) / 10_000.0
+            // Desempate determinístico não-alfabético (evita manter ordem A–Z do servidor)
+            score += deterministicMixScore(entry.id, entry.name)
         }
         return score
     }
 
-    private fun extractNumericIdFast(raw: String): Long {
-        var acc = 0L
-        for (ch in raw) {
-            if (ch in '0'..'9') {
-                acc = acc * 10L + (ch - '0')
-                if (acc > 9_000_000_000_000L) break
-            }
+    /** Mistura determinística estável (0.0..19.999) que quebra empates A–Z sem sobrepor tiers reais. */
+    private fun deterministicMixScore(id: String, name: String): Double {
+        var h = -0x7ee3623b928238b3L // FNV offset basis (64-bit)
+        for (ch in id) {
+            h = (h xor ch.code.toLong()) * 0x100000001b3L
         }
-        return acc
+        h = (h xor 0xffL) * 0x100000001b3L
+        for (ch in name) {
+            h = (h xor ch.lowercaseChar().code.toLong()) * 0x100000001b3L
+        }
+        // Murmur3 fmix64 finalizer
+        h = h xor (h ushr 33)
+        h *= -0xae502812aa7333L
+        h = h xor (h ushr 33)
+        h *= -0x3b314601e57a13adL
+        h = h xor (h ushr 33)
+        val positive = h and 0x7fff_ffff_ffff_ffffL
+        return (positive % 20_000L) / 1_000.0
     }
 
     /** Extrai ano 19xx/20xx sem Regex (zero alocação). */
