@@ -525,11 +525,39 @@ private fun StarlinkWelcomePrompt(state: AppUiState, onAction: (AppAction) -> Un
     if (play.ott.nativeapp.data.shouldShowUpdatePrompt(
             state.updateVersionCode, state.dismissedUpdateVersion, state.updateMandatory
         )) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val links = remember(state.welcomeMessage) {
+        Regex("https://[^\\s]+").findAll(state.welcomeMessage)
+            .map { it.value.trimEnd('.', ',', ';', ')') }
+            .distinct()
+            .take(3)
+            .toList()
+    }
     AlertDialog(
         modifier = Modifier.tvRemoteInput(),
         onDismissRequest = { onAction(AppAction.DismissWelcome) },
         title = { Text(state.welcomeTitle) },
-        text = { Text(state.welcomeMessage) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(state.welcomeMessage)
+                links.forEach { url ->
+                    val label = when {
+                        url.contains("wa.me", ignoreCase = true) -> "Abrir WhatsApp"
+                        url.contains("/download/", ignoreCase = true) || url.endsWith(".apk", ignoreCase = true) -> "Baixar Aplicativo"
+                        else -> "Abrir Link"
+                    }
+                    ActionButton(label, onClick = {
+                        runCatching {
+                            val intent = android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(url),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            context.startActivity(intent)
+                        }
+                    }, compact = true)
+                }
+            }
+        },
         confirmButton = {
             ActionButton(stringResource(R.string.library_understood),
                 { onAction(AppAction.DismissWelcome) }, selected = true)
