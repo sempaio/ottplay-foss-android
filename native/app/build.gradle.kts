@@ -28,6 +28,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "ALLOW_INSECURE_HTTP", "false")
         buildConfigField("boolean", "CUSTOMER_MODE", "false")
+        buildConfigField("boolean", "STORE_MODE", "false")
         manifestPlaceholders["allowCleartextTraffic"] = "false"
     }
     testBuildType = "layout"
@@ -126,6 +127,18 @@ android {
             manifestPlaceholders["allowCleartextTraffic"] = "true"
             matchingFallbacks += "release"
             resValue("string", "app_name", "STARLINK IPTV")
+        }
+        // Generic BYOC media player variant for Google Play Store (no hardcoded IPTV server,
+        // no self-updater, no external WhatsApp/download prompts).
+        create("store") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".player"
+            buildConfigField("boolean", "CUSTOMER_MODE", "false")
+            buildConfigField("boolean", "STORE_MODE", "true")
+            buildConfigField("boolean", "ALLOW_INSECURE_HTTP", "true")
+            manifestPlaceholders["allowCleartextTraffic"] = "true"
+            matchingFallbacks += "release"
+            resValue("string", "app_name", "EveryCine Media Player")
         }
         create("preview") {
             initWith(getByName("release"))
