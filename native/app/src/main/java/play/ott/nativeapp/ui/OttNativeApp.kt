@@ -520,6 +520,7 @@ fun OttNativeApp(
 
 @Composable
 private fun StarlinkWelcomePrompt(state: AppUiState, onAction: (AppAction) -> Unit) {
+    if (play.ott.nativeapp.BuildConfig.STORE_MODE) return
     if (!play.ott.nativeapp.data.shouldShowWelcome(state.welcomeId, state.dismissedWelcomeId)) return
     // Update actions take precedence, avoiding two stacked system dialogs.
     if (play.ott.nativeapp.data.shouldShowUpdatePrompt(
@@ -567,6 +568,7 @@ private fun StarlinkWelcomePrompt(state: AppUiState, onAction: (AppAction) -> Un
 
 @Composable
 private fun StarlinkUpdatePrompt(state: AppUiState, onAction: (AppAction) -> Unit) {
+    if (play.ott.nativeapp.BuildConfig.STORE_MODE) return
     if (!play.ott.nativeapp.data.shouldShowUpdatePrompt(
             state.updateVersionCode, state.dismissedUpdateVersion, state.updateMandatory
         )) return
