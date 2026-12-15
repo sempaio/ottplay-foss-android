@@ -161,7 +161,7 @@ internal fun EveryCineFloatingTopBar(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .clickable(onClick = onSearchToggle),
+                            .tvClickable(onClick = onSearchToggle),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("←", color = floatingWhite, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -293,7 +293,7 @@ internal fun EveryCineFloatingTopBar(
                         .clip(CircleShape)
                         .background(floatingPillSurface)
                         .border(1.dp, Color(0xFF232E45), CircleShape)
-                        .clickable(onClick = onSearchToggle)
+                        .tvClickable(onClick = onSearchToggle)
                         .testTag("everycine-search-entry"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -721,7 +721,7 @@ private fun LiveChannelSquareCard(
         modifier = modifier
             .aspectRatio(1f)
             .border(1.dp, Color(0xFF232E45), liveCardShape16)
-            .clickable(onClick = onClick),
+            .tvClickable(onClick = onClick),
     ) {
         Box(
             Modifier

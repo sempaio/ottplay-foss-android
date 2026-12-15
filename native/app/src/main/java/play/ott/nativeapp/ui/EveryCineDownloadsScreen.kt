@@ -260,7 +260,7 @@ private fun DownloadItemCard(
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, Color(0xFF232A3B), RoundedCornerShape(18.dp))
-            .clickable(enabled = isCompleted, onClick = onPlay),
+            .tvClickable(enabled = isCompleted, onClick = onPlay),
     ) {
         Row(
             modifier = Modifier
@@ -383,7 +383,7 @@ private fun DownloadItemCard(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(Color(0xFF184A70))
-                                .clickable(onClick = onPlay)
+                                .tvClickable(onClick = onPlay)
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         ) {
                             Text("▶ Assistir", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -393,7 +393,7 @@ private fun DownloadItemCard(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(Color(0xFF184A70))
-                                .clickable(onClick = onRetry)
+                                .tvClickable(onClick = onRetry)
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Text("Tentar novamente", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -403,7 +403,7 @@ private fun DownloadItemCard(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(Color(0xFF2B1822))
-                            .clickable(onClick = onCancelOrDelete)
+                            .tvClickable(onClick = onCancelOrDelete)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(

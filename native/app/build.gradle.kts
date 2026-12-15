@@ -128,6 +128,16 @@ android {
             matchingFallbacks += "release"
             resValue("string", "app_name", "STARLINK IPTV")
         }
+        // Dedicated Android TV / TV Box official APK (separate package id, always TV D-Pad mode).
+        create("tvOfficial") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".tv"
+            buildConfigField("boolean", "CUSTOMER_MODE", "true")
+            buildConfigField("boolean", "ALLOW_INSECURE_HTTP", "true")
+            manifestPlaceholders["allowCleartextTraffic"] = "true"
+            matchingFallbacks += "release"
+            resValue("string", "app_name", "STARLINK IPTV TV")
+        }
         // Generic BYOC media player variant for Google Play Store (no hardcoded IPTV server,
         // no self-updater, no external WhatsApp/download prompts).
         create("store") {

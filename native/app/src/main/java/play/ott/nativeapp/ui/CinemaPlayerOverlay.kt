@@ -1124,7 +1124,7 @@ private fun CinemaCircleIconButton(
             .clip(CircleShape)
             .background(CinemaGlass)
             .border(1.dp, CinemaGlassBorder, CircleShape)
-            .clickable(onClick = onClick),
+            .tvClickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -1147,7 +1147,7 @@ private fun CinemaTopPill(
                 if (highlighted) CinemaCyan else CinemaGlassBorder,
                 RoundedCornerShape(18.dp),
             )
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -1176,7 +1176,7 @@ private fun CinemaActionChip(
                 if (highlighted) CinemaCyan.copy(alpha = 0.85f) else CinemaGlassBorder,
                 RoundedCornerShape(18.dp),
             )
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
