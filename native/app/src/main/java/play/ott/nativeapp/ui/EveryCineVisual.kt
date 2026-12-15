@@ -828,7 +828,7 @@ private fun EveryCineHeader(
                 fontSize = 26.sp,
                 modifier = Modifier
                     .size(40.dp)
-                    .clickable(onClick = onSearchToggle)
+                    .tvClickable(onClick = onSearchToggle)
                     .testTag("everycine-search-entry")
                     .padding(4.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1388,7 +1388,7 @@ private fun EveryCinePoster(
         shape = posterCardShape,
         modifier = sizeModifier
             .border(1.dp, Color(0xFF232E45), posterCardShape)
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .testTag("everycine-poster-" + entry.id),
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -1441,7 +1441,7 @@ private fun EveryCineCategoryChip(label: String, selected: Boolean, onClick: () 
     Surface(
         color = if (selected) cinemaWhite else Color(0xFF202024),
         shape = RoundedCornerShape(30.dp),
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.tvClickable(onClick = onClick),
     ) {
         Text(label, color = if (selected) cinemaBlack else cinemaWhite,
             fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
@@ -1833,7 +1833,7 @@ private fun EveryCineInlinePlayer(
                             .padding(top = 8.dp)
                             .background(Color(0xDD0B1626), RoundedCornerShape(16.dp))
                             .border(1.dp, cinemaAccent, RoundedCornerShape(16.dp))
-                            .clickable(onClick = onFullscreen)
+                            .tvClickable(onClick = onFullscreen)
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(
@@ -1955,7 +1955,7 @@ private fun PlayerBarButton(
                 if (enabled) Color(0xFF1F1F27) else Color(0xFF141418),
                 RoundedCornerShape(8.dp)
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .tvClickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -2588,7 +2588,7 @@ private fun EveryCineMovieDetail(
                                     .height(52.dp)
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(Color(0xFF33D4FF))
-                                    .clickable(enabled = !loading) {
+                                    .tvClickable(enabled = !loading) {
                                         if (isOfflineReady && download != null) {
                                             onAction(AppAction.PlayOffline(download))
                                         } else {
