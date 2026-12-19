@@ -49,7 +49,9 @@ jobs:
             base="$EVENT_BEFORE"
           fi
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
-            base="$(git rev-parse HEAD^)"
+            default_branch="${{ github.event.repository.default_branch }}"
+            git fetch origin "$default_branch" --no-tags
+            base="$(git merge-base HEAD "origin/$default_branch")"
           fi
           if git diff --quiet "$base"...HEAD -- native/; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
