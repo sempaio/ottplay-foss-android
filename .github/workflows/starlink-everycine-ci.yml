@@ -8,12 +8,8 @@ on:
     paths:
       - 'native/**'
       - '.github/workflows/starlink-everycine-ci.yml'
-  pull_request:
-    branches:
-      - fix/everycine-current-source-20261123
-    paths:
-      - 'native/**'
-      - '.github/workflows/starlink-everycine-ci.yml'
+  # This legacy branch-specific validation runs on push. Keeping a separate
+  # pull_request trigger would bypass the repository's required central CI gate.
   workflow_dispatch:
 
 permissions:
