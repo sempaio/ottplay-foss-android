@@ -1,6 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["local>victron-venus/venus-os-ci-toolkit:renovate-ci"],
+  "automerge": true,
+  "platformAutomerge": true,
   "enabledManagers": [
     "github-actions",
     "custom.regex",
