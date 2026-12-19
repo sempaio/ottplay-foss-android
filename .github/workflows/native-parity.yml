@@ -50,8 +50,18 @@ jobs:
           fi
           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then
             default_branch="${{ github.event.repository.default_branch }}"
-            git fetch origin "$default_branch" --no-tags
-            base="$(git merge-base HEAD "origin/$default_branch")"
+            git fetch origin "$default_branch" --tags
+            if [ "$GITHUB_REF" = "refs/heads/$default_branch" ]; then
+              # A dispatched release on the default branch must cover every
+              # native change since the last release, not just the latest commit.
+              base="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)"
+              if [ -z "$base" ]; then
+                base="$(git rev-list --max-parents=0 HEAD)"
+              fi
+            else
+              # A new branch has no event.before; compare its full delta to main.
+              base="$(git merge-base HEAD "origin/$default_branch")"
+            fi
           fi
           if git diff --quiet "$base"...HEAD -- native/; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
