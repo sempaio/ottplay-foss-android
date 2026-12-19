@@ -98,6 +98,17 @@ steps:
             with self.subTest(scope=scope, key=key), self.assertRaisesRegex(ValueError, "cannot override its shell"):
                 CONTRACTS.validate_release_gate(gate, workflow)
 
+    def test_native_change_detection_covers_unreleased_default_branch_history(self):
+        workflow_path = ROOT / ".github/workflows/native-parity.yml"
+        workflow = yaml.load(workflow_path.read_text(), Loader=CONTRACTS.UniqueKeyLoader)  # nosec B506
+        steps = workflow["jobs"]["starlink-everycine-android"]["steps"]
+        detect = next(step for step in steps if step.get("id") == "native-changes")
+        script = detect["run"]
+        self.assertIn('git describe --tags --abbrev=0 HEAD^', script)
+        self.assertIn('git rev-list --max-parents=0 HEAD', script)
+        self.assertIn('git merge-base HEAD "origin/$default_branch"', script)
+        self.assertIn('git fetch origin "$default_branch" --tags', script)
+
     def test_non_string_mapping_keys_are_rejected(self):
         with self.assertRaises(ValueError):
             yaml.load("? [one, two]\n: value", Loader=CONTRACTS.UniqueKeyLoader)  # nosec B506 - BaseLoader subclass, no object construction
