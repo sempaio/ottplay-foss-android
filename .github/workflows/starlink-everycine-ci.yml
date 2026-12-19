@@ -8,12 +8,6 @@ on:
     paths:
       - 'native/**'
       - '.github/workflows/starlink-everycine-ci.yml'
-  pull_request:
-    branches:
-      - fix/everycine-current-source-20261123
-    paths:
-      - 'native/**'
-      - '.github/workflows/starlink-everycine-ci.yml'
   workflow_dispatch:
 
 permissions:
