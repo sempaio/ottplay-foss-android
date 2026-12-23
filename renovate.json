@@ -1,27 +1,42 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["local>victron-venus/venus-os-ci-toolkit:renovate-ci"],
+  "extends": [
+    "local>victron-venus/venus-os-ci-toolkit:renovate-ci"
+  ],
+  "automerge": true,
+  "platformAutomerge": true,
   "enabledManagers": [
     "github-actions",
     "custom.regex",
     "custom.jsonata",
     "npm",
-    "cargo"
+    "cargo",
+    "gradle",
+    "gradle-wrapper"
   ],
   "packageRules": [
     {
       "description": "Dependabot retains general npm ownership; Cargo updates require a reviewed native migration.",
-      "matchManagers": ["npm", "cargo"],
+      "matchManagers": [
+        "npm",
+        "cargo"
+      ],
       "enabled": false
     },
     {
       "description": "Update both updater bindings together; 2.13 requires migrating the patched native WebView stack.",
-      "matchManagers": ["npm", "cargo"],
+      "matchManagers": [
+        "npm",
+        "cargo"
+      ],
       "matchPackageNames": [
         "@tauri-apps/plugin-updater",
         "tauri-plugin-updater"
       ],
-      "matchFileNames": ["package.json", "src-tauri/Cargo.toml"],
+      "matchFileNames": [
+        "package.json",
+        "src-tauri/Cargo.toml"
+      ],
       "enabled": true,
       "groupName": "Tauri updater bindings",
       "groupSlug": "tauri-updater",
